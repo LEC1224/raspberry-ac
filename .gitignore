@@ -1,0 +1,53 @@
+# Private installation data, captures and chat attachments.
+.local/
+backups/
+captures/
+.codex-attachments/
+.codex-remote-attachments/
+AGENTS.md
+
+# Historical one-installation provisioning helpers. The public installer lives
+# in scripts/install_pi.sh; preserve these local files for the original Pi.
+/scripts/fetch_os.py
+/scripts/prepare_image.py
+/scripts/flash_sd.ps1
+/scripts/deploy_android.py
+/pi/setup.sh
+/pi/raspberry-ac-setup.service
+/pi/raspberry-ac-api.service
+/pi/raspberry-ac-receiver.service
+
+# Python environments and build output.
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+/dist/
+
+# Android SDK caches, builds and private signing material.
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Never publish customized OS images or local credentials.
+*.img
+*.img.xz
+*.img.part
+*.pem
+*.key
+.env
+.env.*
+
+# Rebuildable CAD editor intermediates; keep printable meshes and previews.
+*.blend
+*.blend[0-9]
+
+# OS/editor noise.
+.DS_Store
+Thumbs.db
+Desktop.ini

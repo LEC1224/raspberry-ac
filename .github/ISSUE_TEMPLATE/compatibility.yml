@@ -1,0 +1,17 @@
+name: Compatibility report
+description: Share a tested AC/remote and IR hardware combination
+body:
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware and release
+      description: AC model, remote model, Pi, IR board, wiring and Raspberry AC version.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: What did you physically verify?
+      description: List only observed responses (OFF, restoration ON, mode, fan etc). A successful CLI call alone is not appliance confirmation. Keep tokens, private logs and location out of attachments.
+    validations:
+      required: true

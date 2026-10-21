@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a setup, app, protocol or scheduling problem
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Your setup
+      description: Release version, Pi model/OS, IR board, AC/remote model and Android version. Do not include pairing codes, tokens, Wi-Fi passwords or private files.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Relevant diagnostics
+      description: Sanitized error text, ac-ir status or worker events. Distinguish an IR send recorded by software from a response you observed at the AC.

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="104mm" height="108mm" viewBox="0 0 104 108">
+  <title>Raspberry AC wall drilling template — actual size</title>
+  <desc>Viewed from the room, top upwards. Upper screw centres are 47 mm apart at X 18 and 65, Y 10 mm from the top. Optional lower screw is X 52, Y 102 mm from the top.</desc>
+  <g fill="none" stroke="#222" stroke-width="0.25">
+    <rect x="0.3" y="0.3" width="103.4" height="107.4" rx="4.7" stroke-dasharray="2 1"/>
+    <circle cx="18" cy="10" r="2.3"/>
+    <path d="M13 10H23 M18 5V15"/>
+    <circle cx="65" cy="10" r="2.3"/>
+    <path d="M60 10H70 M65 5V15"/>
+    <circle cx="52" cy="102" r="2.3"/>
+    <path d="M47 102H57 M52 97V107"/>
+    <path d="M18 20H65 M18 18V22 M65 18V22"/>
+    <path d="M8 77H28 M8 75V79 M28 75V79"/>
+    <path d="M87 18V8 M84 11L87 8L90 11"/>
+  </g>
+  <g fill="#222" font-family="Arial, sans-serif" font-size="3" text-anchor="middle">
+    <text x="41.5" y="26">47 mm — check after printing</text>
+    <text x="87" y="24">TOP</text>
+    <text x="52" y="42">Raspberry AC — revision 1</text>
+    <text x="52" y="49">104 × 108 mm outline</text>
+    <text x="52" y="55">Viewed from the room</text>
+    <text x="52" y="61">Print at 100% / actual size</text>
+    <text x="18" y="84">20 mm</text>
+    <text x="52" y="94">Optional lower restraint screw</text>
+  </g>
+</svg>

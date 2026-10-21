@@ -1,0 +1,86 @@
+{
+  "revision": 1,
+  "openscad": "OpenSCAD version 2021.01",
+  "source_sha256": "631476079fb3523eca5e419ca345d9c3891e3d7d046fb384dc3cce7464a03567",
+  "units": "mm",
+  "assembled_dimensions_mm": [
+    104,
+    108,
+    42.4
+  ],
+  "wall_screw_centres_mm": [
+    [
+      18,
+      98
+    ],
+    [
+      65,
+      98
+    ]
+  ],
+  "pi_hole_pitch_mm": [
+    58,
+    49
+  ],
+  "ir_hole_centres_relative_to_pcb_mm": [
+    [
+      22.733,
+      2.921
+    ],
+    [
+      22.86,
+      15.24
+    ]
+  ],
+  "physical_fit_verified": false,
+  "installed_ir_range_verified": false,
+  "parts": {
+    "base": {
+      "sha256": "e3550958bfaca11bdff90a844e10c9cebf9bdab52285e7aa5c108953897e2370",
+      "watertight": true,
+      "winding_consistent": true,
+      "connected_components": 1,
+      "dimensions_mm": [
+        104.0,
+        108.0,
+        40.0
+      ],
+      "volume_mm3": 70917.16,
+      "triangle_count": 6972
+    },
+    "lid": {
+      "sha256": "488f88398b8dddf892881f441fc4b2ecc416ab70b664fe4c98d3efaa096996fc",
+      "watertight": true,
+      "winding_consistent": true,
+      "connected_components": 1,
+      "dimensions_mm": [
+        104.0,
+        108.0,
+        5.4
+      ],
+      "volume_mm3": 24692.44,
+      "triangle_count": 4092
+    },
+    "fit_coupon": {
+      "sha256": "8acda61c363716a843c0f650fc038aa3bce12ae01cf60b068ebadf7ce00e14f1",
+      "watertight": true,
+      "winding_consistent": true,
+      "connected_components": 1,
+      "dimensions_mm": [
+        64.0,
+        25.0,
+        10.4
+      ],
+      "volume_mm3": 4972.79,
+      "triangle_count": 2828
+    }
+  },
+  "check_case": "no intersection in model",
+  "check_hardware": "no intersection in model",
+  "notes": [
+    "0.02 mm excludes intentional contact faces from solid-intersection checks.",
+    "Reference connectors and optical component heights are conservative envelopes.",
+    "The collision check does not include every cable, solder joint or connector moulding.",
+    "Pilot diameters and fit allowance require a printer-specific trial."
+  ]
+}

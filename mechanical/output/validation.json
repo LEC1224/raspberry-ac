@@ -1,0 +1,233 @@
+{
+  "revision": 2,
+  "units": "mm",
+  "assembled_dimensions_mm": [
+    94,
+    72,
+    31
+  ],
+  "body_depth_mm": 29,
+  "lid_thickness_mm": 2,
+  "wall_mm": 2.4,
+  "back_mm": 2.4,
+  "pi_origin_mm": [
+    4,
+    8,
+    6.9
+  ],
+  "pi_pcb_top_mm": 8.5,
+  "pi_hole_centres_mm": [
+    [
+      7.5,
+      11.5
+    ],
+    [
+      65.5,
+      11.5
+    ],
+    [
+      7.5,
+      60.5
+    ],
+    [
+      65.5,
+      60.5
+    ]
+  ],
+  "pi_hole_pitch_mm": [
+    58,
+    49
+  ],
+  "pi_spacer_height_mm": 2,
+  "ir_origin_mm": [
+    66.4,
+    49.78,
+    21
+  ],
+  "ir_rotation_deg": 180,
+  "ir_pcb_top_mm": 22.6,
+  "ir_gap_to_lid_mm": 6.4,
+  "ir_hole_centres_relative_to_pcb_mm": [
+    [
+      22.733,
+      2.921
+    ],
+    [
+      22.86,
+      15.24
+    ]
+  ],
+  "ir_hole_centres_mm": [
+    [
+      43.667,
+      46.859
+    ],
+    [
+      43.54,
+      34.54
+    ]
+  ],
+  "ir_front_led_mm": [
+    44.556,
+    40.89,
+    23.8
+  ],
+  "ir_receiver_mm": [
+    51.668,
+    40.89,
+    26.1
+  ],
+  "gpio_pin_centres_mm": [
+    [
+      11,
+      58.5
+    ],
+    [
+      16.08,
+      61.04
+    ],
+    [
+      28.78,
+      61.04
+    ],
+    [
+      23.7,
+      61.04
+    ]
+  ],
+  "gpio_wire_height_measured_mm": 18,
+  "gpio_lid_clearance_mm": 2.5,
+  "heatsink_keepout_mm": [
+    19,
+    27,
+    8.5,
+    20,
+    21,
+    12
+  ],
+  "lid_hole_centres_mm": [
+    [
+      4.2,
+      4.2
+    ],
+    [
+      89.8,
+      4.2
+    ],
+    [
+      4.2,
+      67.8
+    ],
+    [
+      89.8,
+      67.8
+    ]
+  ],
+  "wall_screw_centres_mm": [
+    [
+      18,
+      49
+    ],
+    [
+      65,
+      49
+    ]
+  ],
+  "wall_lock_centre_mm": [
+    47,
+    7
+  ],
+  "wall_keyhole_travel_mm": 6,
+  "wall_head_standoff_mm": 2.7,
+  "wall_head_max_height_mm": 3,
+  "openscad": "OpenSCAD version 2021.01",
+  "source_sha256": "d74b2c362d1fbcb4aa53c34bc94c93e73f05ced8339649a6b570ba43308312fa",
+  "parameter_overrides": [],
+  "physical_fit_verified": false,
+  "installed_ir_range_verified": false,
+  "measurement_evidence": "User measured 18 mm from Pi PCB top to highest Dupont/wire bend.",
+  "parts": {
+    "base": {
+      "sha256": "b892649dd48c4bc48c897c0192aa6010df691af52088963ee9d135c21cb3a29a",
+      "watertight": true,
+      "winding_consistent": true,
+      "connected_components": 1,
+      "dimensions_mm": [
+        94.0,
+        72.0,
+        29.0
+      ],
+      "volume_mm3": 33081.45,
+      "triangle_count": 5484
+    },
+    "lid": {
+      "sha256": "ce12b0c0f6e2be37766ddafc3a8236442fe34b48cd48761c93d9fd9dde47c34a",
+      "watertight": true,
+      "winding_consistent": true,
+      "connected_components": 1,
+      "dimensions_mm": [
+        94.0,
+        72.0,
+        8.4
+      ],
+      "volume_mm3": 12304.46,
+      "triangle_count": 6356
+    },
+    "pi_screw_spacers": {
+      "sha256": "858c8ab256ad20ef08928beec91578b4b1ade08c957b27f1e8d6d88cffba7548",
+      "watertight": true,
+      "winding_consistent": true,
+      "connected_components": 4,
+      "dimensions_mm": [
+        32.8,
+        5.8,
+        2.0
+      ],
+      "volume_mm3": 158.27,
+      "triangle_count": 2048
+    },
+    "fit_coupon": {
+      "sha256": "1898f3c811012f7f526c458ca0ad3b08a8fc527f79c2ffb7001ec7b1f7b16022",
+      "watertight": true,
+      "winding_consistent": true,
+      "connected_components": 1,
+      "dimensions_mm": [
+        64.0,
+        27.0,
+        9.0
+      ],
+      "volume_mm3": 4394.48,
+      "triangle_count": 2828
+    }
+  },
+  "comparison_to_v1": {
+    "dimensions_mm": [
+      104,
+      108,
+      42.4
+    ],
+    "axis_reduction_percent": [
+      9.62,
+      33.33,
+      26.89
+    ],
+    "footprint_reduction_percent": 39.74,
+    "bounding_volume_reduction_percent": 55.94
+  },
+  "check_case": "no intersection in model",
+  "check_pi_case": "no intersection in model",
+  "check_ir_case": "no intersection in model",
+  "check_electronics": "no intersection in model",
+  "check_wall_mount": "no intersection in model",
+  "check_optical_paths": "no intersection in model",
+  "check_supports": "all six board bearing rings intact",
+  "notes": [
+    "0.02 mm excludes intentional contact faces from solid-intersection checks.",
+    "Reference includes Pi heatsink keepout, upright Pi Duponts, horizontal IR Duponts and screw heads.",
+    "Measured GPIO wire height has 2.5 mm lid clearance at the default dimensions.",
+    "1 mm rear component allowance is included above the installed wall screw heads.",
+    "Optical checks verify centre paths only, not full emission/receiver angles or IR range.",
+    "Checks do not model every flexible cable, solder joint or external plug moulding.",
+    "Pilot diameters and fit allowance require a printer-specific trial."
+  ]
+}

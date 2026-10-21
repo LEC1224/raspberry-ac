@@ -1,0 +1,17 @@
+# Raspberry Pi scripts and systemd files must use LF even on Windows.
+* text=auto eol=lf
+*.py text
+*.sh text
+*.service text
+*.java text
+*.xml text
+*.md text
+*.scad text
+*.svg text
+*.mode2 text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.zip binary
+*.apk binary
+*.stl binary

@@ -1,0 +1,11 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<service-group>
+  <name replace-wildcards="yes">Raspberry AC on %h</name>
+  <service protocol="ipv4">
+    <type>_raspberry-ac._tcp</type>
+    <port>8765</port>
+    <txt-record>api=1</txt-record>
+    <txt-record>path=/v1</txt-record>
+  </service>
+</service-group>

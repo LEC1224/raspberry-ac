@@ -259,6 +259,8 @@ final class AcClient {
     }
 
     void forget() {
+        context.stopService(new android.content.Intent(context,ArrivalService.class));
+        context.getSystemService(android.app.NotificationManager.class).cancel(25);
         pairingGeneration++;
         preferences.edit().clear().apply();
         remote = new RemoteEndpoint("", "", "");
@@ -720,6 +722,25 @@ final class AcClient {
                     listener.error(error instanceof ApiFailure ? error.getMessage() : "Couldn't pair. Check your Wi-Fi and try again.");
                 } else { loadStatsBackup(); poll(); }
             });
+        });
+    }
+
+    /** A single off-LAN attempt, with a fresh identity probe and no foreground polling. */
+    JSONObject travelProfile(String name, String expectedRevision, String instance,
+                             java.util.function.BooleanSupplier permitted) throws Exception {
+        PresenceProfiles profiles = new PresenceProfiles(context);
+        return profiles.apply(name, expectedRevision, instance, body -> {
+            deviceNetwork = connectivity.getActiveNetwork();
+            String credential = token();
+            if (!permitted.getAsBoolean() || !remoteAvailable()
+                    || !matches(request(null, remote.base, "/v1/info", null, ""), instance))
+                throw new IllegalStateException("Remote Pi unavailable");
+            if (!deviceNetwork.equals(connectivity.getActiveNetwork()) || !credential.equals(token())
+                    || !instance.equals(pairedInstance()) || !expectedRevision.equals(profiles.revision())
+                    || !profiles.prefs.getBoolean(PresenceProfiles.TRACK,false) || !permitted.getAsBoolean()
+                    || !remote.base.equals(preferences.getString("remote_url","")))
+                throw new IllegalStateException("Remote session changed");
+            return request(null, remote.base, "/v1/commands", body, credential);
         });
     }
 

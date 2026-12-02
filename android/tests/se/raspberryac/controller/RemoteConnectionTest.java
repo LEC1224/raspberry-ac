@@ -83,7 +83,7 @@ public final class RemoteConnectionTest extends Instrumentation {
             if (url.getPath().equals("/v1/info")) answer = "{\"product\":\"raspberry-ac\",\"api_version\":1,\"instance_id\":\"" + identity + "\"}";
             else if (url.getPath().equals("/v1/remote")) answer = "{\"url\":\"https://loaded.example.com\",\"client_id\":\"loaded-client\",\"client_secret\":\"loaded-secret\",\"instance_id\":\"" + bootstrapIdentity + "\"}";
             else if (url.getPath().startsWith("/v1/energy")) answer = "{\"config\":{},\"status\":{}}";
-            else answer = "{\"state\":{\"mode\":\"heat\",\"temp\":24},\"energy\":{\"config\":{}}}";
+            else answer = "{\"sent\":true,\"state\":{\"mode\":\"heat\",\"temp\":24},\"energy\":{\"config\":{}}}";
         }
         public void connect() { }
         public void disconnect() { }
@@ -139,6 +139,32 @@ public final class RemoteConnectionTest extends Instrumentation {
             runOnMainSync(() -> client.send("fix", null));
             await(() -> last("/v1/commands") != null && !(Boolean)field(client, "busy"), "Control works on cellular route");
             check(new JSONObject(last("/v1/commands").sent.toString("UTF-8")).has("request_id"), "Remote controls retain UUIDs");
+
+            PresenceProfiles profiles = new PresenceProfiles(getTargetContext());
+            prefs.edit().putBoolean(PresenceProfiles.TRACK,true).commit();
+            JSONObject home = client.travelProfile(PresenceProfiles.HOME,"",identity,()->true);
+            JSONObject settings = new JSONObject(last("/v1/commands").sent.toString("UTF-8")).getJSONObject("settings");
+            check(settings.getInt("temp")==24 && settings.getString("eco").equals("off")
+                && settings.getString("fan").equals("4"), "One normal home packet");
+            String undo = home.getString("profile_revision");
+            client.travelProfile(PresenceProfiles.AWAY,undo,identity,()->true);
+            settings = new JSONObject(last("/v1/commands").sent.toString("UTF-8")).getJSONObject("settings");
+            check(settings.getInt("temp")==19 && settings.getString("eco").equals("on")
+                && settings.getString("fan").equals("2"), "Notification undo sends away settings");
+            int afterUndo = requests.size();
+            try { client.travelProfile(PresenceProfiles.AWAY,undo,identity,()->true); throw new AssertionError("Replayed undo"); }
+            catch (IllegalStateException expectedError) { check(afterUndo==requests.size(),"Stale undo sends nothing"); }
+            identity = "different-pi";
+            try { client.travelProfile(PresenceProfiles.HOME,profiles.revision(),"remote-test-pi",()->true); throw new AssertionError("Wrong identity"); }
+            catch (IllegalStateException expectedError) { check(afterUndo+1==requests.size(),"Wrong Pi receives only identity probe"); }
+            identity = "remote-test-pi";
+            check(PresenceProfiles.AWAY.equals(prefs.getString(PresenceProfiles.SELECTED,"")),"Failure retains previous profile");
+            ArrivalRule rule = new ArrivalRule();
+            check(!rule.qualifies(4001,20,0,5000) && !rule.qualifies(300,60.0/3.6,0,10000)
+                && !rule.qualifies(300,20,180,15000), "Outside, threshold and southbound excluded");
+            check(!rule.qualifies(300,20,345,20000) && rule.qualifies(300,20,15,25000),
+                "Two recent northbound observations qualify");
+            check(!rule.qualifies(300,20,0,95000), "Expired evidence cannot qualify a new visit");
 
             final int count = requests.size(); status = 302;
             mainCall("poll"); await(() -> requests.size() > count && !(Boolean)field(client, "polling"), "Redirect rejected");

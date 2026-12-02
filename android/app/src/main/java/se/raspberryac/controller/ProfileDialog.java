@@ -45,15 +45,19 @@ final class ProfileDialog {
         }
     }
 
-    ProfileDialog(Activity host, PresenceProfiles profiles) {
+    ProfileDialog(Activity host, PresenceProfiles profiles, java.util.function.Consumer<Boolean> tracking) {
         this.profiles = profiles;
         form = new SettingsForm(host,"Hemma / Borta",false);
         for (int i=0; i<temps.length; i++) temps[i] = String.valueOf(17+i);
         Draft home = new Draft(PresenceProfiles.HOME), away = new Draft(PresenceProfiles.AWAY);
+        LinearLayout trip = form.flatSection("Kungälv", null);
+        Switch enabled = form.toggle(trip,"Växla automatiskt till Hemma",profiles.prefs.getBoolean(PresenceProfiles.TRACK,false));
+        form.hint(trip,"Vid färd norrut över 60 km/h inom 4 km från centrala Kungälv. Kräver exakt plats, aviseringar och åtkomst till din Pi på resan. Platsen behandlas på telefonen. Du kan ångra bytet i aviseringen.");
         AlertDialog dialog = new AlertDialog.Builder(host).setCustomTitle(form.titleView).setView(form.scroll)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w) -> {
                 SharedPreferences.Editor edit = profiles.prefs.edit();
                 home.save(edit); away.save(edit); edit.apply();
+                tracking.accept(enabled.isChecked());
             }).create();
         dialog.setOnShowListener(d -> form.prepare(dialog)); dialog.show();
     }

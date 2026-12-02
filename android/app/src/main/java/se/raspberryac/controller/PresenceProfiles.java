@@ -43,7 +43,7 @@ final class PresenceProfiles {
                 throw new IllegalStateException("Unconfirmed profile change");
             if (!instance.equals(prefs.getString("instance", ""))) throw new IllegalStateException("Pairing changed");
             prefs.edit().putString(SELECTED, name).putString(REVISION, id).commit();
-            return result;
+            return result.put("profile_revision", id);
         }
     }
 }

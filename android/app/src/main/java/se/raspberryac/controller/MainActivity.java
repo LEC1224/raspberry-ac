@@ -75,17 +75,56 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     @Override protected void onResume() {
         super.onResume();
         statsDashboard.foreground();
+        if (profiles.prefs.getBoolean(PresenceProfiles.TRACK,false)) {
+            if (ArrivalService.allowed(this)) startTracking();
+            else disableTracking();
+        }
         if (needsLocalPermission()) {
             connection("Allow local network access to find your Pi", false, false, false);
             requestPermissions(new String[]{"android.permission.ACCESS_LOCAL_NETWORK"}, 37);
         } else client.start();
     }
+    private void configureTracking(boolean enabled) {
+        if (!enabled) { disableTracking(); return; }
+        if (!client.remoteSettings().configured() || !profiles.prefs.contains("token")) {
+            Toast.makeText(this,"Para telefonen och konfigurera Remote access innan du aktiverar platsautomatiken.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (ArrivalService.allowed(this)) { startTracking(); return; }
+        ArrayList<String> permissions = new ArrayList<>();
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(android.Manifest.permission.ACCESS_COARSE_LOCATION);
+            permissions.add(android.Manifest.permission.ACCESS_FINE_LOCATION);
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            permissions.add(android.Manifest.permission.POST_NOTIFICATIONS);
+        if (!permissions.isEmpty()) requestPermissions(permissions.toArray(new String[0]), 41);
+        else trackingDenied();
+    }
+    private void trackingDenied() {
+        disableTracking();
+        Toast.makeText(this,"Tillåt exakt plats och aviseringar för Raspberry AC i Androids inställningar.",Toast.LENGTH_LONG).show();
+    }
+    private void disableTracking() {
+        profiles.prefs.edit().putBoolean(PresenceProfiles.TRACK,false).apply();
+        stopService(new Intent(this,ArrivalService.class));
+        getSystemService(android.app.NotificationManager.class).cancel(25);
+    }
+    private void startTracking() {
+        profiles.prefs.edit().putBoolean(PresenceProfiles.TRACK,true).apply();
+        startForegroundService(new Intent(this,ArrivalService.class));
+    }
+
     private boolean needsLocalPermission() {
         return Build.VERSION.SDK_INT >= 37 && getApplicationInfo().targetSdkVersion >= 37
             && checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != PackageManager.PERMISSION_GRANTED;
     }
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == 41) {
+            if (ArrivalService.allowed(this)) startTracking(); else trackingDenied();
+            return;
+        }
         if (request == 37 && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) client.start();
         else if (request == 37) connection("Allow local network access in app Settings", false, false, false);
     }
@@ -202,7 +241,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         connectionLine.addView(status); identity.addView(connectionLine);
         brand.addView(identity, new LinearLayout.LayoutParams(0,-2,1));
         settingsPanel = new SettingsPanel(this, this::energyDialog, this::comfortDialog, this::statsDialog,
-            () -> RemoteDialog.show(this, client), () -> new ProfileDialog(this, profiles));
+            () -> RemoteDialog.show(this, client), () -> new ProfileDialog(this, profiles, this::configureTracking));
         ImageButton gear = Ui.iconButton(this,"settings","Settings",v -> { updateSettingsPanel(); settingsPanel.show(); });
         gear.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30116c52),background(Color.WHITE,24),null));
         brand.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));

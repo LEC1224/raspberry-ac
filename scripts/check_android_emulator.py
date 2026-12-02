@@ -90,11 +90,19 @@ def main():
             if wait_for(connected) is None:
                 raise SystemExit("Emulator did not reconnect after restoring its DNS settings")
 
+    previous_mobile_data = adb("shell", "settings", "get", "global", "mobile_data").decode().strip()
     try:
+        # A paired remote endpoint can stay online over mobile data after Wi-Fi
+        # disconnects. An offline test must remove both transports.
+        adb("shell", "svc", "data", "disable")
         adb("shell", "svc", "wifi", "disable")
         offline = wait_for(lambda nodes: any(
-            node.get("text") == "Connect to your home Wi-Fi" for node in nodes), seconds=10)
+            node.get("text") in ("Connect to your home Wi-Fi", "Waiting for an Internet connection")
+            for node in nodes), seconds=15)
         result["offline_status_correct"] = offline is not None
+        if offline and any(node.get("text") == "Last room reading" for node in offline):
+            result["offline_room_reading_labelled"] = any(
+                node.get("text") == "Offline · readings are not live" for node in offline)
         # Tabbed releases keep IR controls in Remote; older releases have one scroll view.
         controls = select_tab("Remote", offline) if offline else []
         for _ in range(5):
@@ -108,6 +116,8 @@ def main():
         adb("shell", "am", "start", "-n", "se.raspberryac.controller/.MainActivity")
     finally:
         adb("shell", "svc", "wifi", "enable")
+        if previous_mobile_data != "0":
+            adb("shell", "svc", "data", "enable")
     result["wifi_reconnected_without_reopening"] = wait_for(connected) is not None
     adb("shell", "am", "force-stop", "se.raspberryac.controller")
     adb("shell", "am", "start", "-n", "se.raspberryac.controller/.MainActivity")

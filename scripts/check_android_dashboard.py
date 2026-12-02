@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--serial", default="emulator-5580")
     parser.add_argument("--output", type=Path, default=Path(".local/android-dashboard-qa"))
     parser.add_argument("--large-font", action="store_true")
+    parser.add_argument("--narrow", action="store_true", help="Use 320 dp for the large-font pass")
     parser.add_argument("--interactions-only", action="store_true")
     parser.add_argument("--chart-only", action="store_true", help="Repeat only the read-only quarter selection and gesture checks")
     args = parser.parse_args()
@@ -33,9 +34,16 @@ def main():
         return result.stdout
 
     def snapshot(name=None):
-        adb("shell", "uiautomator", "dump", "/sdcard/ac-dashboard-qa.xml")
-        raw = adb("exec-out", "cat", "/sdcard/ac-dashboard-qa.xml")
-        nodes = list(ET.fromstring(raw).iter("node"))
+        # The emulator's standalone UiAutomation process can lose its file descriptor.
+        # Retry a read only; never replay an input event.
+        for attempt in range(3):
+            try:
+                adb("shell", "uiautomator", "dump", "/sdcard/ac-dashboard-qa.xml")
+                raw = adb("exec-out", "cat", "/sdcard/ac-dashboard-qa.xml")
+                nodes = list(ET.fromstring(raw).iter("node"))
+                break
+            except (RuntimeError, ET.ParseError):
+                if attempt == 2: raise
         if name:
             (args.output / (name + ".xml")).write_bytes(raw)
             (args.output / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p"))
@@ -52,8 +60,12 @@ def main():
 
     def tap_label(label, nodes=None):
         nodes = snapshot() if nodes is None else nodes
-        matches = [node for node in nodes if node.get("text", "").casefold() == label.casefold()
+        matches = [node for node in nodes if label.casefold() in
+                   (node.get("text", "").casefold(), node.get("content-desc", "").casefold())
                    and node.get("enabled") == "true"]
+        active = [node for node in matches if node.get("clickable") == "true"]
+        if active:
+            matches = active
         if len(matches) != 1:
             raise RuntimeError("Expected one enabled navigation item: " + label)
         coordinates = re.findall(r"\d+", matches[0].get("bounds", ""))
@@ -71,7 +83,7 @@ def main():
     def scroll_top():
         sizes = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())
         width, height = map(int, sizes[-1])
-        for _ in range(5):
+        for _ in range(3):
             adb("shell", "input", "swipe", str(width // 2), str(int(height * .48)),
                 str(width // 2), str(int(height * .88)), "180")
 
@@ -97,30 +109,49 @@ def main():
     def inspect(suffix):
         open_app()
         for tab, heading, key in (("Energy", "Energy overview", "energy"),
+                                  ("Stats", "Savings estimates", "stats"),
                                   ("Remote", "Climate remote", "remote"),
                                   ("System", "System & data", "system")):
             tap_label(tab)
             scroll_top()
-            nodes = wait_for(lambda values: has_text(values, heading))
-            snapshot(key + suffix)
+            nodes = snapshot(key + suffix)
+            if not has_text(nodes,heading):
+                raise RuntimeError("Expected tab: " + heading)
             result[key + suffix + "_heading"] = True
             result[key + suffix + "_tabs"] = all(has_text(nodes, name)
-                                                    for name in ("Energy", "Remote", "System"))
+                                                    for name in ("Energy", "Stats", "Remote", "System"))
+            result[key + suffix + "_settings"] = any(n.get("content-desc") == "Settings" for n in nodes)
             if tab == "Remote":
                 result["setpoint" + suffix + "_accessible"] = any(
                     "Last known set temperature" in node.get("content-desc", "") for node in nodes)
+            if tab == "Stats" and not suffix:
+                advanced = any(n.get("text") == "Advanced" and n.get("selected") == "true" for n in nodes)
+                tap_label("Simple",nodes)
+                simple = snapshot("stats-simple")
+                result["simple_estimate"] = has_text(simple, "Rough estimate")
+                if advanced: tap_label("Advanced", simple)
         tap_label("Connection details")
         details = snapshot("connection-details" + suffix)
         result["connection_details" + suffix] = has_text(details, "Connection route:")
         adb("shell", "input", "keyevent", "4")
         tap_label("Energy")
+        tap_label("Settings")
+        hub = snapshot("settings" + suffix)
+        for row in ("Price automation", "Room comfort", "Savings model", "Remote access"):
+            result[row.lower().replace(" ", "_") + suffix + "_settings_entry"] = any(
+                row in (n.get("content-desc"), n.get("text")) for n in hub)
+        tap_label("Price automation", hub)
+        form = snapshot("schedule-settings" + suffix)
+        result["price_form" + suffix] = has_text(form, "Enable automatic price control")
+        tap_label("Cancel")
+        tap_label("Done")
 
     def interactions():
         open_app()
         tap_label("Energy")
         scroll_top()
         if not args.chart_only:
-            tap_label("All data  ↗")
+            tap_label("All data  ›")
             pages = (("Plans", "Planned OFF total"), ("Prices", "15-minute spot prices"),
                      ("Worker", "WORKER STATUS"), ("Events", "WORKER EVENTS"), ("Raw JSON", '"config"'))
             for page, expected in pages:
@@ -135,6 +166,9 @@ def main():
         nodes = snapshot("tomorrow")
         result["tomorrow_retained_after_poll"] = any(
             node.get("text") == "Tomorrow" and node.get("selected") == "true" for node in nodes)
+        # Tomorrow is legitimately empty before market publication. Inspect today's published data then.
+        if not any("öre per kWh" in node.get("content-desc", "") for node in nodes):
+            tap_label("Today")
 
         def chart_node(nodes):
             return next((node for node in nodes if node.get("class") == "android.widget.SeekBar"
@@ -145,7 +179,8 @@ def main():
             if node is None:
                 return False
             x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
-            return y2 - y1 > 400
+            density = int(re.findall(r"density: (\d+)", adb("shell","wm","density").decode())[-1]) / 160
+            return y2 - y1 > 145 * density
 
         nodes = scroll_to(chart_visible)
         chart = chart_node(nodes)
@@ -187,27 +222,36 @@ def main():
         adb("shell", "input", "swipe", str(int(x1 + (x2 - x1) * .75)), str((y1 + y2) // 2),
             str(int(x1 + (x2 - x1) * .6)), str((y1 + y2) // 2), "350")
         result["chart_horizontal_drag_changes_selection"] = chart_node(snapshot()).get("content-desc", "") != chosen
-        nodes = scroll_to(lambda values: has_text(values, "Next ›"))
+        next_label, prev_label = "Inspect next 15-minute interval", "Inspect previous 15-minute interval"
+        # Undo the gesture's scroll before comparing chart and arrow together.
+        scroll_top()
+        nodes = scroll_to(lambda values: chart_node(values) is not None and any(n.get("content-desc") == next_label for n in values))
         # Compare the explicit buttons at rest after placing them in view.
         button_baseline = chart_node(nodes).get("content-desc", "")
-        tap_label("Next ›", nodes)
+        tap_label(next_label, nodes)
         next_description = chart_node(snapshot()).get("content-desc", "")
         result["chart_next_button_steps_one_quarter"] = steps_one_quarter(button_baseline, next_description)
-        tap_label("‹ Previous")
+        tap_label(prev_label)
         result["chart_previous_button_retains_selection"] = chart_node(snapshot()).get("content-desc", "") == button_baseline
 
         if args.chart_only:
             return
 
-        nodes = scroll_to(lambda values: has_text(values, "Configure"))
-        tap_label("Configure", nodes)
+        scroll_top()
+        nodes = scroll_to(lambda values: any(n.get("class") == "android.widget.Switch" for n in values))
+        result["schedule_switch_accessible"] = any(n.get("class") == "android.widget.Switch" and
+            n.get("content-desc") == "Run price schedule" and n.get("checkable") == "true" for n in nodes)
+        snapshot("automation")
+        tap_label("Settings", nodes)
+        tap_label("Price automation")
         nodes = wait_for(lambda values: has_text(values, "Price automation"))
         snapshot("configuration")
         result["configuration_opens"] = has_text(nodes, "Enable automatic price control")
         tap_label("Cancel")
+        tap_label("Done")
         result["configuration_cancel_returns"] = has_text(snapshot(), "Connected")
 
-    original_font = None
+    original_font = original_density = None
     try:
         if args.interactions_only or args.chart_only:
             interactions()
@@ -215,10 +259,17 @@ def main():
             inspect("")
         if args.large_font:
             original_font = adb("shell", "settings", "get", "system", "font_scale").decode().strip()
+            if args.narrow:
+                original_density = adb("shell", "wm", "density").decode()
+                width = int(re.findall(r"(\d+)x\d+",adb("shell","wm","size").decode())[-1])
+                adb("shell","wm","density",str(round(width*160/320)))
             adb("shell", "settings", "put", "system", "font_scale", "1.3")
             adb("shell", "am", "force-stop", "se.raspberryac.controller")
             inspect("-large-font")
     finally:
+        if original_density is not None:
+            previous = re.search(r"Override density: (\d+)", original_density)
+            adb("shell","wm","density",previous.group(1) if previous else "reset")
         if original_font is not None:
             if original_font == "null":
                 adb("shell", "settings", "delete", "system", "font_scale")

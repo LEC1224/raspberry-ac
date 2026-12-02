@@ -25,6 +25,7 @@ import time
 import uuid
 
 import controller
+from dht22_recovery import RecoveringDht22Reader
 import energy_manager
 
 
@@ -202,6 +203,9 @@ class Application:
         self.results = OrderedDict()
         self.apk_path = Path(__file__).with_name("raspberry-ac.apk")
         self.energy = energy_manager.EnergyManager(self.store)
+        room_sensor = getattr(self.energy, "sensor", None)
+        if room_sensor is not None:
+            room_sensor.reader = RecoveringDht22Reader(room_sensor.reader, room_sensor.stop_event)
 
     def state(self):
         with self.store.locked() as state:

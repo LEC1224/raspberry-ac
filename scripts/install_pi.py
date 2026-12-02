@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 
-MODULES = ("ac_ir.py", "toshiba.py", "controller.py", "ac_api.py",
+MODULES = ("ac_ir.py", "toshiba.py", "controller.py", "ac_api.py", "dht22_recovery.py",
            "energy_clock.py", "energy_prices.py", "energy_planner.py", "energy_manager.py")
 SERVICES = ("raspberry-ac-api.service", "raspberry-ac-receiver.service")
 PACKAGES = ("python3", "v4l-utils", "avahi-daemon", "systemd-timesyncd", "tzdata")

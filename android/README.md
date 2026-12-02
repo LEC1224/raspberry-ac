@@ -1,7 +1,7 @@
 # Raspberry AC for Android
 
 The native Android app provides the price dashboard, Toshiba remote and Pi
-diagnostics over your home Wi-Fi. **Version 1.9.1 / version code 18** supports
+diagnostics over your home Wi-Fi. **Version 1.9.2 / version code 19** supports
 **Android 8.0+** and targets SDK 36. It needs no cloud account or paid service.
 
 For a new controller, follow [Getting started](../docs/getting-started.md),
@@ -47,6 +47,10 @@ the next 24 elapsed hours in Stockholm time. Each planned OFF window overlapping
 shows its scheduled start, end and duration. An overnight end is marked (+1d). Unpublished
 intervals have a grey background. Stats summarizes estimated net SEK for the
 selected model across all tracked time, alongside up to 30 daily estimates.
+The Energy card estimates net SEK if the published OFF windows run. It sums
+the Pi's Simple-model window estimates, including recovery costs. Windows
+partly inside the next 24 hours contribute in proportion to their overlapping
+OFF duration. Partial plan coverage and fallback pricing are labelled.
 Remote shows the last known target, the room reading and quick controls.
 
 ### Hemma and Borta

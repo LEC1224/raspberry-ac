@@ -98,6 +98,48 @@ final class ScheduleStrip extends View {
 
     private List<Slot> outages=new ArrayList<>();
     private boolean hasPrices;
+    private String savings="—";
+
+    String estimatedSavings() { return savings; }
+
+    /** Attribute the Pi's net window estimates to the OFF time visible in this chart. */
+    private static String estimatedSavings(JSONArray plans,List<Slot> segments,boolean hasPrices,boolean missing) {
+        if(!hasPrices) return "—";
+        List<JSONObject> windows=new ArrayList<>();
+        for(int p=0;p<plans.length();p++) {
+            JSONObject plan=plans.optJSONObject(p);
+            JSONArray rows=plan==null ? null : plan.optJSONArray("windows");
+            if(rows==null) continue;
+            for(int i=0;i<rows.length();i++) {
+                JSONObject window=rows.optJSONObject(i);
+                if(window!=null) windows.add(window);
+            }
+        }
+        windows.sort(Comparator.comparingLong(w -> w.optLong("start")));
+        double total=0;
+        boolean fallback=false;
+        for(Slot period:segments) {
+            if(!period.state.equals("OFF")) continue;
+            long cursor=period.start;
+            for(JSONObject window:windows) {
+                long start=window.optLong("start"), end=window.optLong("end");
+                long left=Math.max(start,period.start), right=Math.min(end,period.end);
+                if(left>=right) continue;
+                JSONObject estimate=window.optJSONObject("savings_estimate");
+                if(left!=cursor || estimate==null || !estimate.optBoolean("available")) return "—";
+                double net=estimate.optDouble("net_sek");
+                if(!Double.isFinite(net)) return "—";
+                total+=net*((double)(right-left)/(end-start));
+                fallback|=!estimate.optBoolean("price_complete",true);
+                cursor=right;
+            }
+            if(cursor!=period.end) return "—";
+        }
+        String amount=String.format(Locale.getDefault(),"%+.2f SEK",total);
+        if(missing) amount+=" · published hours only";
+        if(fallback) amount+=" · fallback pricing";
+        return amount;
+    }
     private String emptyLabel="";
     private List<Slot> bars=new ArrayList<>(), segments=new ArrayList<>();
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -113,7 +155,8 @@ final class ScheduleStrip extends View {
         long minute=now-now%60;
         if(energy==lastEnergy && minute==start) return;
         lastEnergy=energy; start=minute;
-        List<Slot> published=publishedSlots(energy.optJSONArray("plans"));
+        JSONArray plans=energy.optJSONArray("plans");
+        List<Slot> published=publishedSlots(plans);
         bars=visibleSlots(published,start); segments=runs(bars);
         outages=offWindows(published,start);
         hasPrices=false;
@@ -121,6 +164,7 @@ final class ScheduleStrip extends View {
         for(Slot s:segments) {
             if(s.state.equals("—")) missing=true; else hasPrices=true;
         }
+        savings=estimatedSavings(plans,segments,hasPrices,missing);
         emptyLabel=!hasPrices ? "Waiting for published prices"
             : missing ? "No OFF windows in published hours" : "No planned OFF windows";
         lower=0; upper=0;

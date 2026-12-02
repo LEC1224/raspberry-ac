@@ -37,7 +37,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private static final int ENERGY=0, STATS=1, REMOTE=2, SYSTEM=3, HOME=4;
     private View brandLogo, back;
     private Button quickMinus, quickPlus, quickFan;
-    private TextView quickTarget, quickRoom, netSavings;
+    private TextView quickTarget, quickRoom, netSavings, plannedSavings;
     private android.widget.Switch schedule;
     private ProfilePicker homeProfiles;
     private ScheduleStrip forecast;
@@ -339,7 +339,11 @@ public final class MainActivity extends Activity implements AcClient.Listener {
             updateHome(); // Wait for Pi confirmation before displaying the new state.
             client.pauseEnergy(!requested);
         });
-        forecast=new ScheduleStrip(this); energyCard.addView(forecast,new LinearLayout.LayoutParams(-1,-2,1)); gap(page,10);
+        forecast=new ScheduleStrip(this); energyCard.addView(forecast,new LinearLayout.LayoutParams(-1,-2,1));
+        View rule=new View(this); rule.setBackgroundColor(Ui.LINE);
+        energyCard.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));
+        plannedSavings=text("",14,Ui.PINE); plannedSavings.setPadding(0,dp(8),0,0);
+        energyCard.addView(plannedSavings); gap(page,10);
 
         LinearLayout statsCard=homeCard(page,"Stats","stats",STATS,null);
         LinearLayout summary=new LinearLayout(this); summary.setGravity(Gravity.CENTER_VERTICAL);
@@ -399,6 +403,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         schedule.setChecked(enabled && reported && !status.optBoolean("paused") && status.optDouble("paused_until",0)<=now);
         schedule.setEnabled(connected && !busy && enabled && reported);
         forecast.update(energy,now);
+        plannedSavings.setText("Est. 24h net savings   "+forecast.estimatedSavings());
         boolean simple=getSharedPreferences("savings-view",MODE_PRIVATE).getBoolean("simple",true);
         JSONObject data=simple ? stats.optJSONObject("simple") : stats;
         JSONObject total=data==null ? null : data.optJSONObject("summary");

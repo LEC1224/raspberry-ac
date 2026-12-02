@@ -116,6 +116,12 @@ public final class WindowEstimateTest extends Instrumentation {
         check(ScheduleStrip.offWindows(published,3600-86400).isEmpty(),"Only windows overlapping the next day appear");
         ScheduleStrip.Slot midnight=new ScheduleStrip.Slot(81000,86400,1,"OFF");
         check(ScheduleStrip.timeRange(midnight).equals("23:30–01:00 (+1d)"),"Overnight end is marked");
+        JSONObject firstEstimate=new JSONObject().put("available",true).put("price_complete",true).put("net_sek",8);
+        JSONObject secondEstimate=new JSONObject().put("available",true).put("price_complete",false).put("net_sek",-1);
+        plans.getJSONObject(1).put("windows",new JSONArray().put(new JSONObject()
+            .put("start",3600).put("end",7200).put("savings_estimate",firstEstimate)));
+        plans.getJSONObject(0).put("windows",new JSONArray().put(new JSONObject()
+            .put("start",7200).put("end",8100).put("savings_estimate",secondEstimate)));
         JSONObject mixed=new JSONObject().put("plans",plans);
         JSONObject onlyOn=new JSONObject().put("plans",new JSONArray().put(new JSONObject().put("intervals",
             new JSONArray().put(new JSONObject().put("start",0).put("end",86400).put("price",1).put("off",false)))));
@@ -125,9 +131,22 @@ public final class WindowEstimateTest extends Instrumentation {
             String description=strip.getContentDescription().toString();
             check(description.contains("OFF 02:00–03:15, 1h15m") && !description.contains(" ON "),
                 "Chart lists only OFF ranges with both times and duration");
+            check(strip.estimatedSavings().equals(String.format(Locale.getDefault(),"%+.2f SEK",7.0)
+                +" · published hours only · fallback pricing"),"Combine signed estimates from both plans and qualify incomplete prices");
+            strip.update(mixed,5400);
+            check(strip.estimatedSavings().startsWith(String.format(Locale.getDefault(),"%+.2f SEK",3.0)),
+                "Only the remaining half of an active window counts");
+            strip.update(mixed,5400-86400);
+            check(strip.estimatedSavings().startsWith(String.format(Locale.getDefault(),"%+.2f SEK",4.0)),
+                "Count only the part before the end of the rolling day");
+            secondEstimate.remove("available");
+            strip.update(mixed,0);
+            check(strip.estimatedSavings().equals("—"),"Missing active-window estimate cannot count as zero");
             strip.update(onlyOn,0);
+            check(strip.estimatedSavings().equals(String.format(Locale.getDefault(),"%+.2f SEK",0.0)),"Fully published day without OFF windows saves zero");
             check(strip.getContentDescription().toString().contains("No planned OFF windows"),"All-ON schedule has a clear empty state");
             strip.update(new JSONObject(),0);
+            check(strip.estimatedSavings().equals("—"),"No plan has no savings forecast");
             check(strip.getContentDescription().toString().contains("Waiting for published prices"),"Missing prices are distinguished from all-ON");
         });
     }

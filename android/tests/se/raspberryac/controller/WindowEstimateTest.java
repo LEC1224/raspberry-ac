@@ -102,11 +102,34 @@ public final class WindowEstimateTest extends Instrumentation {
         JSONObject afterMidnight=new JSONObject().put("start",7200).put("end",8100).put("off",true).put("price",2);
         JSONArray plans=new JSONArray().put(new JSONObject().put("intervals",new JSONArray().put(afterMidnight)))
             .put(new JSONObject().put("intervals",new JSONArray().put(current).put(off)));
-        java.util.List<ScheduleStrip.Slot> slots=ScheduleStrip.slots(plans,start), runs=ScheduleStrip.runs(slots);
+        java.util.List<ScheduleStrip.Slot> published=ScheduleStrip.publishedSlots(plans);
+        java.util.List<ScheduleStrip.Slot> slots=ScheduleStrip.visibleSlots(published,start), runs=ScheduleStrip.runs(slots);
         check(slots.get(0).price==-20 && slots.get(0).start==start,"Signed prices and clipped horizon start");
         check(runs.size()==3 && "0h45m".equals(ScheduleStrip.duration(runs.get(0))),"Initial partial ON duration");
         check("OFF".equals(runs.get(1).state) && "1h15m".equals(ScheduleStrip.duration(runs.get(1))),"Contiguous OFF across plans merges");
         check("—".equals(runs.get(2).state) && runs.get(2).end==start+86400,"Missing prices retain timeline space");
+        java.util.List<ScheduleStrip.Slot> outages=ScheduleStrip.offWindows(published,4100);
+        check(outages.size()==1 && outages.get(0).start==3600 && outages.get(0).end==8100,
+            "An active OFF shows its full planned range");
+        check(ScheduleStrip.timeRange(outages.get(0)).equals("02:00–03:15"),"Start and end in Stockholm time");
+        check(ScheduleStrip.offWindows(published,8100).isEmpty(),"Ended OFF windows disappear");
+        check(ScheduleStrip.offWindows(published,3600-86400).isEmpty(),"Only windows overlapping the next day appear");
+        ScheduleStrip.Slot midnight=new ScheduleStrip.Slot(81000,86400,1,"OFF");
+        check(ScheduleStrip.timeRange(midnight).equals("23:30–01:00 (+1d)"),"Overnight end is marked");
+        JSONObject mixed=new JSONObject().put("plans",plans);
+        JSONObject onlyOn=new JSONObject().put("plans",new JSONArray().put(new JSONObject().put("intervals",
+            new JSONArray().put(new JSONObject().put("start",0).put("end",86400).put("price",1).put("off",false)))));
+        runOnMainSync(() -> {
+            ScheduleStrip strip=new ScheduleStrip(getTargetContext());
+            strip.update(mixed,start);
+            String description=strip.getContentDescription().toString();
+            check(description.contains("OFF 02:00–03:15, 1h15m") && !description.contains(" ON "),
+                "Chart lists only OFF ranges with both times and duration");
+            strip.update(onlyOn,0);
+            check(strip.getContentDescription().toString().contains("No planned OFF windows"),"All-ON schedule has a clear empty state");
+            strip.update(new JSONObject(),0);
+            check(strip.getContentDescription().toString().contains("Waiting for published prices"),"Missing prices are distinguished from all-ON");
+        });
     }
 
     @Override public void onStart() {

@@ -27,7 +27,7 @@ def main():
     parser.add_argument("--java", type=Path, default=Path(os.environ["JAVA_HOME"]) if os.environ.get("JAVA_HOME") else None)
     parser.add_argument("--platform", default="android-36")
     parser.add_argument("--build-tools", default="36.0.0")
-    parser.add_argument("--version-code", type=int, default=17)
+    parser.add_argument("--version-code", type=int, default=18)
     parser.add_argument("--version-name", default=(ROOT / "VERSION").read_text().strip())
     args = parser.parse_args()
     if not args.sdk or not args.java:

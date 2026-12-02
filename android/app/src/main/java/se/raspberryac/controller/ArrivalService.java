@@ -46,7 +46,7 @@ public final class ArrivalService extends Service implements LocationListener {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentTitle(title).setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message))
-            .setContentIntent(open);
+            .setGroup(channel).setContentIntent(open);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -109,7 +109,7 @@ public final class ArrivalService extends Service implements LocationListener {
                 } else if (result != null && result.equals(profiles.revision())) {
                     boolean home = PresenceProfiles.HOME.equals(name);
                     event(home ? "Växlat till Hemma" : "Återställt till Borta",
-                        home ? "Norrgående färd genom Kungälv. Pi:n har skickat Hemma-inställningarna." : "Pi:n har skickat Borta-inställningarna.",
+                        home ? "Norrgående färd genom Kungälv. Tryck för att återställa till Borta." : "Pi:n har skickat Borta-inställningarna.",
                         home ? result : null);
                 }
             });
@@ -121,8 +121,8 @@ public final class ArrivalService extends Service implements LocationListener {
         if (revision != null) {
             Intent undo = new Intent(this,ArrivalService.class).setAction(UNDO)
                 .setData(android.net.Uri.parse("raspberry-ac:undo/"+revision)).putExtra("revision",revision);
-            builder.addAction(new Notification.Action.Builder(null,"Återställ till Borta",
-                PendingIntent.getService(this,0,undo,PendingIntent.FLAG_IMMUTABLE)).build());
+            PendingIntent restore=PendingIntent.getService(this,0,undo,PendingIntent.FLAG_IMMUTABLE);
+            builder.setContentIntent(restore).addAction(new Notification.Action.Builder(null,"Återställ till Borta",restore).build());
         }
         getSystemService(NotificationManager.class).notify(EVENT_ID,builder.build());
     }

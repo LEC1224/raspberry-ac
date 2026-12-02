@@ -2,7 +2,12 @@ package se.raspberryac.controller;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Color;
+import android.graphics.drawable.RippleDrawable;
+import android.widget.Switch;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -25,23 +30,21 @@ import java.util.regex.Pattern;
 
 /** Native price dashboard; all actions are delegated to the existing authenticated client. */
 final class EnergyDashboard extends LinearLayout {
-    interface Callback { void configure(); void pause(); }
-    private static final int INK = Color.rgb(20, 43, 53);
-    private static final int TEAL = Color.rgb(8, 127, 121);
-    private static final int AMBER = Color.rgb(233, 162, 59);
-    private static final int MUTED = Color.rgb(94, 115, 123);
-    private static final int PALE = Color.rgb(231, 242, 240);
-    private static final int PAPER = Color.rgb(242, 245, 245);
-    private static final int WARNING = Color.rgb(117, 74, 10);
+    interface Callback { void pause(boolean paused); }
+    private static final int INK=0xff142f2a, PINE=0xff123b35, MINT=0xffa7f3cf, TEAL=0xff116c52;
+    private static final int AMBER=0xffd99c40, MUTED=0xff50675e, PALE=0xffe5f1e8, PAPER=0xfff2f5f0, WARNING=0xff875b1f;
     private static final TimeZone STOCKHOLM = TimeZone.getTimeZone("Europe/Stockholm");
     private static final Pattern ISO_TIME = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})");
     private final Activity activity;
     private final Callback callback;
     private final TextView badge, statusTitle, statusMessage, nextWindow, dateLabel;
-    private final TextView average, weekly, offHours, policy, selectedTime, selectedPrice, selectedState, source;
-    private final TextView currentPrice, currentCaption;
-    private final Button today, tomorrow, configure, pause, previousInterval, nextInterval;
-    private final LinearLayout windows;
+    private final TextView average, weekly, offHours, policy, selectedTime, selectedPrice, selectedState;
+    private final TextView currentPrice, currentCaption, rangeCaption, weatherSummary;
+    private final PriceRange range;
+    private final Button today, tomorrow, previousInterval, nextInterval;
+    private final Switch runSchedule;
+    private final LinearLayout windows, roomSlot;
+    private boolean binding, reportedRunning;
     private final PriceChartView chart;
     private JSONObject energy = new JSONObject();
     private JSONObject selectedPlan;
@@ -54,122 +57,100 @@ final class EnergyDashboard extends LinearLayout {
         activity = context;
         callback = value;
         setOrientation(VERTICAL);
-        setPadding(dp(20), dp(20), dp(20), dp(20));
-        setBackground(background(Color.WHITE, 24));
+        LinearLayout hero = vertical();
+        hero.setPadding(dp(20), dp(15), dp(20), dp(18));
+        hero.setBackground(background(PINE,24));
+        LinearLayout heading=horizontal();
+        TextView eyebrow=text("SPOT PRICE NOW",11,MINT);
+        eyebrow.setLetterSpacing(.12f); eyebrow.setTypeface(null,Typeface.BOLD);
+        heading.addView(eyebrow,new LayoutParams(0,-2,1));
+        badge=text("SE—",12,MINT); badge.setTypeface(null,Typeface.BOLD);
+        badge.setPadding(dp(11),dp(5),dp(11),dp(5)); badge.setBackground(background(0xff265247,16));
+        heading.addView(badge); hero.addView(heading); gap(hero,4);
+        LinearLayout live=horizontal(), price=vertical(), dayRange=vertical();
+        currentPrice=text("—",42,Color.WHITE);
+        currentPrice.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL)); price.addView(currentPrice);
+        currentCaption=text("öre/kWh",12,0xffd2e6d9); price.addView(currentCaption);
+        live.addView(price,new LayoutParams(0,-2,1.35f));
+        dayRange.addView(text("Today's range",11,0xffcaddd2));
+        range=new PriceRange(context); dayRange.addView(range,new LayoutParams(-1,dp(19)));
+        rangeCaption=text("—",12,Color.WHITE); dayRange.addView(rangeCaption);
+        LayoutParams rangeParams=new LayoutParams(0,-2,1); rangeParams.leftMargin=dp(12);
+        live.addView(dayRange,rangeParams); hero.addView(live); addView(hero); gap(this,12);
 
-        LinearLayout heading = horizontal();
-        TextView eyebrow = text("ELECTRICITY PRICES", 11, MUTED);
-        eyebrow.setLetterSpacing(.11f);
-        eyebrow.setTypeface(null, Typeface.BOLD);
-        heading.addView(eyebrow, new LayoutParams(0, -2, 1));
-        badge = text("SE—", 11, TEAL);
-        badge.setTypeface(null, Typeface.BOLD);
-        badge.setPadding(dp(10), dp(6), dp(10), dp(6));
-        badge.setBackground(background(PALE, 16));
-        heading.addView(badge);
-        addView(heading);
-        gap(this, 14);
+        LinearLayout market=panel(), titleRow=horizontal();
+        titleRow.addView(title("Price curve"),new LayoutParams(0,-2,1));
+        Button allData=button("All data  ›",view->details("Plans"),false);
+        titleRow.addView(allData,new LayoutParams(-2,dp(48)));
+        titleRow.addView(Ui.info(context,"Spot prices","Prices are shown in öre per kWh before VAT, taxes, grid and supplier fees, in Stockholm time.\n\nTap, drag, or use the arrows to inspect published intervals. Amber marks planned OFF; the dotted line marks the day average. Source and worker records are in All data."));
+        market.addView(titleRow); gap(market,6);
+        LinearLayout days=horizontal();
+        days.setPadding(dp(3),dp(3),dp(3),dp(3)); days.setBackground(background(PAPER,14));
+        today=button("Today",view->{day=0;renderDay();},false); tomorrow=button("Tomorrow",view->{day=1;renderDay();},false);
+        days.addView(today,new LayoutParams(0,dp(48),1)); days.addView(tomorrow,new LayoutParams(0,dp(48),1));
+        market.addView(days); gap(market,11);
+        dateLabel=text("",12,MUTED); market.addView(dateLabel);
+        chart=new PriceChartView(context); chart.setOnIntervalSelected((interval,index)->showInterval(interval));
+        market.addView(chart,new LayoutParams(-1,dp(178)));
+        LinearLayout legend=horizontal(); legend.addView(legend(TEAL,"Price")); legend.addView(legend(AMBER,"Planned OFF"));
+        legend.addView(text("┄  Day avg",11,MUTED)); market.addView(legend); gap(market,10);
+        LinearLayout selection=horizontal();
+        selection.setPadding(dp(2),dp(4),dp(2),dp(4)); selection.setBackground(background(PAPER,14));
+        previousInterval=button("‹",view->chart.moveSelection(-1),false); nextInterval=button("›",view->chart.moveSelection(1),false);
+        for(Button arrow:new Button[]{previousInterval,nextInterval}) {arrow.setTextSize(24);arrow.setBackground(press(Color.TRANSPARENT,12));}
+        selection.addView(previousInterval,new LayoutParams(dp(48),dp(52)));
+        LinearLayout readout=vertical(); readout.setGravity(Gravity.CENTER_HORIZONTAL);
+        selectedPrice=text("",17,INK); selectedPrice.setTypeface(null,Typeface.BOLD);
+        selectedTime=text("",12,INK); selectedState=text("",11,MUTED);
+        for(TextView line:new TextView[]{selectedTime,selectedPrice,selectedState}){line.setGravity(Gravity.CENTER);readout.addView(line);}
+        selection.addView(readout,new LayoutParams(0,-2,1)); selection.addView(nextInterval,new LayoutParams(dp(48),dp(52)));
+        market.addView(selection); gap(market,12);
+        LinearLayout metrics=horizontal();
+        average=metric(metrics,"Day avg · öre",false); weekly=metric(metrics,"7-day avg · öre",false);
+        offHours=metric(metrics,"Planned OFF",true); market.addView(metrics);
 
-        LinearLayout live = horizontal();
-        LinearLayout price = vertical();
-        price.addView(text("Spot price now", 12, MUTED));
-        currentPrice = text("—", 32, INK);
-        currentPrice.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        price.addView(currentPrice);
-        currentCaption = text("öre/kWh · waiting for prices", 11, MUTED);
-        price.addView(currentCaption);
-        live.addView(price, new LayoutParams(0, -2, 1));
-        Button allData = button("All data  ↗", view -> details("Plans"), false);
-        live.addView(allData, new LayoutParams(dp(104), dp(48)));
-        addView(live);
-        gap(this, 12);
-
-        LinearLayout statusPanel = vertical();
-        statusPanel.setPadding(dp(14), dp(12), dp(14), dp(12));
-        statusPanel.setBackground(background(INK, 16));
-        statusTitle = text("Waiting for your Pi", 16, Color.WHITE);
-        statusTitle.setTypeface(null, Typeface.BOLD);
-        statusPanel.addView(statusTitle);
-        gap(statusPanel, 4);
-        statusMessage = text("Connect to load the price schedule.", 12, Color.rgb(216, 231, 234));
-        statusPanel.addView(statusMessage);
-        gap(statusPanel, 8);
-        nextWindow = text("", 12, Color.rgb(250, 201, 122));
-        statusPanel.addView(nextWindow);
-        addView(statusPanel);
-        gap(this, 14);
-
-        LinearLayout days = horizontal();
-        days.setPadding(dp(4), dp(4), dp(4), dp(4));
-        days.setBackground(background(PAPER, 14));
-        today = button("Today", view -> { day = 0; renderDay(); }, false);
-        tomorrow = button("Tomorrow", view -> { day = 1; renderDay(); }, false);
-        days.addView(today, new LayoutParams(0, dp(48), 1));
-        LayoutParams tomorrowParams = new LayoutParams(0, dp(48), 1);
-        tomorrowParams.leftMargin = dp(4);
-        days.addView(tomorrow, tomorrowParams);
-        addView(days);
-        gap(this, 12);
-        dateLabel = text("", 12, MUTED);
-        addView(dateLabel);
-        gap(this, 12);
-        LinearLayout metrics = horizontal();
-        average = metric(metrics, "Day average", false);
-        weekly = metric(metrics, "7-day average", false);
-        offHours = metric(metrics, "Planned OFF", true);
-        addView(metrics);
-        gap(this, 6);
-        chart = new PriceChartView(context);
-        chart.setOnIntervalSelected((interval, index) -> showInterval(interval));
-        addView(chart, new LayoutParams(-1, dp(208)));
-
-        LinearLayout legend = horizontal();
-        legend.addView(legend(TEAL, "Price"));
-        legend.addView(legend(AMBER, "Planned OFF"));
-        TextView baseline = text("- -  Day average", 10, MUTED);
-        legend.addView(baseline);
-        addView(legend);
-        gap(this, 10);
-        LinearLayout selection = vertical();
-        selection.setPadding(dp(12), dp(10), dp(12), dp(10));
-        selection.setBackground(background(PAPER, 12));
-        LinearLayout selectionTop = horizontal();
-        selectedTime = text("Select an interval", 12, INK);
-        selectedTime.setTypeface(null, Typeface.BOLD);
-        selectionTop.addView(selectedTime, new LayoutParams(0, -2, 1));
-        selectedPrice = text("", 16, INK);
-        selectedPrice.setTypeface(null, Typeface.BOLD);
-        selectionTop.addView(selectedPrice);
-        selection.addView(selectionTop);
-        selectedState = text("Tap or drag across the chart to inspect prices.", 11, MUTED);
-        selection.addView(selectedState);
-        gap(selection, 8);
-        previousInterval = button("‹ Previous", view -> chart.moveSelection(-1), false);
-        nextInterval = button("Next ›", view -> chart.moveSelection(1), false);
-        row(selection, previousInterval, nextInterval);
-        addView(selection);
-        gap(this, 12);
-
-        LinearLayout windowHeading = horizontal();
-        TextView windowTitle = text("OFF windows", 14, INK);
-        windowTitle.setTypeface(null, Typeface.BOLD);
-        windowHeading.addView(windowTitle, new LayoutParams(0, -2, 1));
-        Button prices = button("Price table  ↗", view -> details("Prices"), false);
-        prices.setTextSize(11);
-        windowHeading.addView(prices, new LayoutParams(dp(126), dp(48)));
-        addView(windowHeading);
-        windows = vertical();
-        addView(windows);
-        gap(this, 8);
-        policy = text("", 12, MUTED);
-        addView(policy);
-        gap(this, 16);
-        configure = button("Configure", view -> callback.configure(), false);
-        pause = button("Pause 24 h", view -> callback.pause(), true);
-        row(this, configure, pause);
-        gap(this, 12);
-        source = text("", 10, MUTED);
-        addView(source);
+        LinearLayout automation=panel(), automationRow=horizontal(), automationText=vertical();
+        automationText.addView(title("Run price schedule")); statusTitle=text("",13,TEAL); automationText.addView(statusTitle);
+        automationRow.addView(automationText,new LayoutParams(0,-2,1));
+        runSchedule=new Switch(context); runSchedule.setContentDescription("Run price schedule"); runSchedule.setShowText(false);
+        runSchedule.setSwitchMinWidth(dp(48)); runSchedule.setMinHeight(dp(48)); runSchedule.setMinWidth(dp(56)); runSchedule.setSplitTrack(false);
+        GradientDrawable track=background(Color.WHITE,15);track.setSize(dp(50),dp(30));
+        runSchedule.setTrackDrawable(track);
+        // An InsetDrawable advertises optical insets to Switch, which also insets
+        // its track and leaves a crescent. Paint the inset without changing layout.
+        runSchedule.setThumbDrawable(new android.graphics.drawable.Drawable() {
+            final Paint knob=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(Canvas c) {
+                android.graphics.Rect b=getBounds();
+                float r=Math.min(b.width(),b.height())*.5f-dp(2);
+                knob.setColor(Color.WHITE);c.drawCircle(b.exactCenterX(),b.exactCenterY(),r,knob);
+            }
+            @Override public int getIntrinsicWidth(){return dp(28);}
+            @Override public int getIntrinsicHeight(){return dp(30);}
+            @Override public void setAlpha(int a){knob.setAlpha(a);invalidateSelf();}
+            @Override public void setColorFilter(android.graphics.ColorFilter f){knob.setColorFilter(f);invalidateSelf();}
+            @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        });
+        runSchedule.setThumbTintList(null);
+        runSchedule.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{TEAL,0xff75877b}));
+        runSchedule.setOnCheckedChangeListener((button,checked)->{
+            if(binding)return;
+            // Polling and failures leave the switch at its last authenticated Pi state.
+            binding=true; runSchedule.setChecked(reportedRunning); binding=false;
+            if(runSchedule.isEnabled() && checked!=reportedRunning)callback.pause(!checked);
+        });
+        automationRow.addView(runSchedule,new LayoutParams(-2,-2)); automation.addView(automationRow);
+        statusMessage=text("",12,WARNING); statusMessage.setPadding(0,dp(6),0,0); automation.addView(statusMessage);
+        nextWindow=text("",13,INK); nextWindow.setPadding(0,dp(8),0,0); automation.addView(nextWindow);
+        addView(automation); gap(this,12); addView(market); gap(this,12); roomSlot=vertical(); addView(roomSlot);
+        LinearLayout planning=panel(), windowHeading=horizontal();
+        windowHeading.addView(title("OFF windows"),new LayoutParams(0,-2,1));
+        Button prices=button("Price table  ›",view->details("Prices"),false);
+        windowHeading.addView(prices,new LayoutParams(-2,dp(48))); planning.addView(windowHeading);
+        windows=vertical(); planning.addView(windows);
+        policy=text("",12,MUTED); policy.setPadding(0,dp(8),0,0); planning.addView(policy);
+        weatherSummary=text("",12,MUTED); weatherSummary.setPadding(0,dp(6),0,0); planning.addView(weatherSummary);
+        addView(planning);
         update(new JSONObject(), false, false);
     }
 
@@ -179,40 +160,70 @@ final class EnergyDashboard extends LinearLayout {
         busy = isBusy;
         JSONObject config = energy.optJSONObject("config"), status = energy.optJSONObject("status");
         boolean hasConfig = config != null, enabled = hasConfig && config.optBoolean("enabled");
-        boolean paused = status != null && status.optDouble("paused_until", 0) > now();
+        boolean paused = status != null && (status.optBoolean("paused") || status.optDouble("paused_until", 0) > now());
         boolean ownedOff = status != null && status.optBoolean("automation_off");
         boolean clockReady = status == null || status.optBoolean("clock_ready", true);
         String message = status == null ? "" : string(status, "message");
         String zone = hasConfig ? string(config, "zone") : "";
-        badge.setText((zone.isEmpty() ? "SE—" : zone) + (hasConfig ? " · " + (enabled ? "ENABLED" : "PREVIEW") : ""));
-        badge.setTextColor(enabled ? TEAL : MUTED);
-        badge.setBackground(background(enabled ? PALE : PAPER, 16));
-        String headline = !hasConfig ? "Waiting for your Pi"
+        badge.setText(zone.isEmpty()?"SE—":zone);
+        String error=status==null?"":string(status,"last_error");
+        boolean known=status!=null && (status.has("paused") || status.has("paused_until"));
+        String headline=!hasConfig || status==null ? "Awaiting schedule" : !enabled ? "Disabled in Settings"
             : ownedOff ? (message.startsWith("OFF result uncertain") ? "OFF result uncertain" : "Automatic OFF sent")
-            : !enabled ? "Schedule preview"
-            : paused ? "Automation paused"
-            : !clockReady ? "Waiting for clock sync" : "Automation enabled";
-        if (!connected && hasConfig) headline += " · Offline";
+            : paused ? "Automation paused" : !clockReady ? "Waiting for clock sync" : !known ? "Status unavailable" : "Schedule active";
+        if(!connected && hasConfig)headline+=" · Offline";
         statusTitle.setText(headline);
-        if (message.isEmpty()) message = hasConfig ? "The Pi runs the schedule even when this app is closed."
-            : "Connect to load the price schedule.";
-        String error = status == null ? "" : string(status, "last_error");
-        statusMessage.setText((!connected && hasConfig ? "Saved snapshot. " : "") + humanizeTimes(message)
-            + (!error.isEmpty() ? "\nPrice update: " + humanizeTimes(error) : ""));
-        nextWindow.setText(nextWindowText(enabled, paused, ownedOff));
-        nextWindow.setVisibility(hasConfig ? VISIBLE : GONE);
-        configure.setEnabled(connected && !busy && hasConfig);
-        configure.setAlpha(configure.isEnabled() ? 1f : .4f);
-        pause.setText(paused ? "Resume" : "Pause 24 h");
-        pause.setEnabled(connected && !busy && enabled);
-        pause.setAlpha(pause.isEnabled() ? 1f : .4f);
-        JSONObject origin = energy.optJSONObject("source");
-        String originName = origin == null ? "Elprisetjustnu / ENTSO-E" : origin.optString("name", "Elprisetjustnu / ENTSO-E");
-        source.setText(originName + " · Europe/Stockholm\nSpot prices; VAT, energy tax, grid and supplier fees excluded.\nManual controls pause automation for 24 h. No room-temperature or savings measurement.");
+        statusTitle.setTextColor(connected && enabled && !paused && clockReady ? TEAL : MUTED);
+        if(message.equals("Automatic price schedule enabled") || message.equals("Disabled; schedule preview only")
+            || message.equals("Paused until you resume automation") || message.startsWith("Manual ON;")
+            || message.startsWith("Manual OFF;"))message="";
+        if(!error.isEmpty())message+=(message.isEmpty()?"":"\n")+"Price update: "+error;
+        statusMessage.setText(humanizeTimes(message)); statusMessage.setVisibility(message.isEmpty()?GONE:VISIBLE);
+        nextWindow.setText(nextWindowText(enabled,paused,ownedOff)); nextWindow.setVisibility(hasConfig?VISIBLE:GONE);
+        reportedRunning=enabled && known && !paused;
+        binding=true; runSchedule.setChecked(reportedRunning); binding=false;
+        runSchedule.setEnabled(connected && !busy && enabled && known); runSchedule.setAlpha(runSchedule.isEnabled()?1f:.46f);
+        JSONObject weather=energy.optJSONObject("weather");
+        if(weather!=null && weather.optBoolean("configured")){
+            double outdoor=weather.optDouble("temperature_c",Double.NaN);
+            String temp=Double.isFinite(outdoor)?String.format(Locale.getDefault(),"%.1f °C",outdoor):"unavailable";
+            String cap=!weather.optBoolean("guard_enabled")?"No weather cap":number(weather,"guard_limit_hours")
+                ?"OFF cap "+hours(weather.optDouble("guard_limit_hours")):"Cap unavailable";
+            String warning=!weather.optBoolean("ready")?string(weather,"message"):string(weather,"last_error");
+            weatherSummary.setText("Outdoor forecast: "+temp+"  ·  "+cap+(warning.isEmpty()?"":"\n"+warning));
+            weatherSummary.setVisibility(VISIBLE);
+        } else weatherSummary.setVisibility(GONE);
         renderCurrentPrice();
         renderDay();
     }
 
+    void setRoomCard(RoomClimateView room) { roomSlot.removeAllViews(); roomSlot.addView(room); gap(roomSlot,12); }
+    private LinearLayout panel() {
+        LinearLayout panel=vertical(); panel.setPadding(dp(16),dp(14),dp(16),dp(16));
+        panel.setBackground(background(Color.WHITE,22)); return panel;
+    }
+    private TextView title(String name) {
+        TextView v=text(name,18,INK); v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL)); return v;
+    }
+    private RippleDrawable press(int color,int radius){
+        return new RippleDrawable(ColorStateList.valueOf(0x24116c52),background(color,radius),background(Color.WHITE,radius));
+    }
+    /** Position of the current spot price within today's actual low and high. */
+    private final class PriceRange extends View {
+        private final Paint stroke=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private double position=Double.NaN;
+        PriceRange(Activity owner){ super(owner); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
+        void update(double min,double max,double current) {
+            position=!Double.isFinite(min)||!Double.isFinite(max)||!Double.isFinite(current)?Double.NaN:max>min?(current-min)/(max-min):.5;
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            float pad=dp(5),w=getWidth()-2*pad,y=getHeight()/2f; if(w<1)return;
+            stroke.setStrokeCap(Paint.Cap.ROUND); stroke.setStrokeWidth(dp(3)); stroke.setColor(0xff497363); canvas.drawLine(pad,y,pad+w,y,stroke);
+            if(!Double.isFinite(position))return;
+            stroke.setColor(MINT); float x=pad+w*(float)Math.max(0,Math.min(1,position)); canvas.drawLine(pad,y,x,y,stroke); canvas.drawCircle(x,y,dp(5),stroke);
+        }
+    }
     private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private double now() { return System.currentTimeMillis() / 1000.0; }
     private LinearLayout vertical() { LinearLayout v = new LinearLayout(activity); v.setOrientation(VERTICAL); return v; }
@@ -235,7 +246,7 @@ final class EnergyDashboard extends LinearLayout {
         view.setText(label); view.setAllCaps(false); view.setTextSize(13);
         view.setMinWidth(0); view.setMinimumWidth(0); view.setMinimumHeight(dp(48));
         view.setPadding(dp(8), 0, dp(8), 0); view.setStateListAnimator(null);
-        view.setBackground(background(filled ? TEAL : PALE, 12));
+        view.setBackground(press(filled ? TEAL : PALE, 12));
         view.setTextColor(filled ? Color.WHITE : INK);
         view.setOnClickListener(listener); return view;
     }
@@ -328,14 +339,16 @@ final class EnergyDashboard extends LinearLayout {
         JSONObject plan = planFor(date(0));
         JSONArray rows = PriceChartView.rows(plan);
         JSONObject current = null;
-        if (rows != null) for (int index = 0; index < rows.length(); index++) {
-            JSONObject row = rows.optJSONObject(index);
-            if (row != null && row.optDouble("start") <= now() && now() < row.optDouble("end")) current = row;
+        double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY,instant=now();
+        if (rows != null) for (int index=0; index<rows.length(); index++) {
+            JSONObject row=rows.optJSONObject(index); if(!number(row,"price"))continue;
+            min=Math.min(min,row.optDouble("price")); max=Math.max(max,row.optDouble("price"));
+            if(row.optDouble("start")<=instant && instant<row.optDouble("end"))current=row;
         }
-        currentPrice.setText(current == null || !number(current, "price") ? "—" : price(current.optDouble("price")));
-        currentCaption.setText(current == null ? "öre/kWh · awaiting current price"
-            : "öre/kWh · " + window(current, false) + "\n" + PriceChartView.resolution(plan)
-                + " price" + sourceNote(current) + (!connected ? " · cached" : ""));
+        double spot=current==null?Double.NaN:current.optDouble("price");
+        currentPrice.setText(Double.isFinite(spot)?price(spot):"—");
+        currentCaption.setText("öre/kWh"+(current==null?"":" · "+window(current,false)+sourceNote(current))+(!connected && plan!=null?" · cached":""));
+        rangeCaption.setText(Double.isFinite(min)?price(min)+" – "+price(max)+" öre":"—"); range.update(min,max,spot);
     }
     private String nextWindowText(boolean enabled, boolean paused, boolean ownedOff) {
         JSONObject next = null;
@@ -351,6 +364,14 @@ final class EnergyDashboard extends LinearLayout {
             }
         }
         if (ownedOff) return "Scheduler-owned OFF · IR response unconfirmed";
+        JSONObject status = energy.optJSONObject("status");
+        JSONObject override = status == null ? null : status.optJSONObject("manual_override");
+        if (enabled && !paused && override != null) {
+            if (override.optBoolean("power")) return "Manual ON · current OFF interval skipped";
+            JSONObject block = override.optJSONObject("block");
+            return block == null ? "Manual OFF · waiting for the next OFF interval"
+                : "Manual OFF · ON after " + time(block.optDouble("end"), "EEE HH:mm");
+        }
         if (next == null) return "No remaining OFF windows in published plans";
         String prefix = !enabled || paused ? "Preview OFF · "
             : next.optDouble("start") <= now() ? "Current planned window · " : "Next planned OFF · ";
@@ -358,17 +379,15 @@ final class EnergyDashboard extends LinearLayout {
     }
 
     private void renderDay() {
-        today.setBackground(background(day == 0 ? INK : Color.TRANSPARENT, 11));
+        today.setBackground(press(day == 0 ? PINE : Color.TRANSPARENT, 11));
         today.setTextColor(day == 0 ? Color.WHITE : MUTED);
         today.setSelected(day == 0);
-        tomorrow.setBackground(background(day == 1 ? INK : Color.TRANSPARENT, 11));
+        tomorrow.setBackground(press(day == 1 ? PINE : Color.TRANSPARENT, 11));
         tomorrow.setTextColor(day == 1 ? Color.WHITE : MUTED);
         tomorrow.setSelected(day == 1);
         selectedPlan = planFor(date(day));
         JSONArray supplied = PriceChartView.rows(selectedPlan);
-        dateLabel.setText((day == 0 ? "Today" : "Tomorrow") + " · " + date(day) + " · Stockholm time"
-            + (selectedPlan == null ? "" : "\n" + PriceChartView.resolution(selectedPlan) + " prices · "
-                + (supplied == null ? 0 : supplied.length()) + " intervals"));
+        dateLabel.setText(date(day)+(selectedPlan==null?"":"  ·  "+(supplied==null?0:supplied.length())+" × "+PriceChartView.resolution(selectedPlan).toLowerCase(Locale.ROOT)));
         String signature = date(day) + ":" + (selectedPlan == null ? "" : selectedPlan.toString());
         boolean changed = !signature.equals(renderedDay);
         if (!changed) {
@@ -393,7 +412,7 @@ final class EnergyDashboard extends LinearLayout {
             if (interval == null) continue;
             LinearLayout row = horizontal();
             row.setPadding(dp(10), dp(10), dp(10), dp(10));
-            row.setBackground(background(Color.rgb(253, 246, 234), 10));
+            row.setBackground(press(0xfffaf5e9,14));
             LinearLayout values = vertical();
             TextView range = text(window(interval, false), 14, INK);
             range.setTypeface(null, Typeface.BOLD); values.addView(range);
@@ -403,16 +422,25 @@ final class EnergyDashboard extends LinearLayout {
                 (interval.optDouble("end") - interval.optDouble("start")) / 3600)), 10, WARNING);
             timingLabel.setTag(interval);
             values.addView(timingLabel);
+            JSONObject estimate = interval.optJSONObject("savings_estimate");
+            TextView saving = text(estimateLabel(interval), 13,
+                estimate != null && estimate.optDouble("net_sek", 0) < 0 ? WARNING : TEAL);
+            saving.setTypeface(null, Typeface.BOLD); values.addView(saving);
+            if(estimate!=null && estimate.optBoolean("available") && !estimate.optBoolean("price_complete"))
+                values.addView(text("Includes fallback price",11,WARNING));
+            row.setOnClickListener(view -> windowEstimate(interval));
+            row.setFocusable(true);
+            row.setContentDescription("OFF window " + window(interval, true) + ". " + estimateLabel(interval));
             row.addView(values, new LayoutParams(0, -2, 1));
             TextView rate = text(number(interval, "average_price") ? price(interval.optDouble("average_price")) : "—", 16, INK);
             rate.setTypeface(null, Typeface.BOLD);
             rate.setContentDescription(number(interval, "average_price") ? ore(interval.optDouble("average_price")) : "Average price unavailable");
-            row.addView(rate);
+            LinearLayout rateColumn=vertical(); rateColumn.setGravity(Gravity.END); rateColumn.addView(rate); rateColumn.addView(text("öre/kWh",10,MUTED));
+            row.addView(rateColumn); row.addView(text("  ›",20,MUTED));
             windows.addView(row, new LayoutParams(-1, -2));
             if (index < rows.length() - 1) gap(windows, 6);
         }
-        policy.setText(selectedPlan == null ? "Plans appear when the feed publishes a complete, validated day."
-            : policyName(selectedPlan.optString("policy")) + " · " + string(selectedPlan, "explanation"));
+        policy.setText(selectedPlan==null?"":policyName(selectedPlan.optString("policy"))); policy.setVisibility(selectedPlan==null?GONE:VISIBLE);
     }
     private void refreshWindowTiming() {
         for (int index = 0; index < windows.getChildCount(); index++) {
@@ -431,6 +459,43 @@ final class EnergyDashboard extends LinearLayout {
                 (interval.optDouble("end") - interval.optDouble("start")) / 3600)));
         }
     }
+    private String estimateLabel(JSONObject window) {
+        JSONObject estimate = window.optJSONObject("savings_estimate");
+        return estimate != null && estimate.optBoolean("available") && number(estimate, "net_sek")
+            ? String.format(Locale.getDefault(), "Est. net: %+.2f SEK", estimate.optDouble("net_sek"))
+            : "Estimate unavailable";
+    }
+    private void windowEstimate(JSONObject window) {
+        JSONObject estimate = window.optJSONObject("savings_estimate");
+        String detail = window(window, true) + "\n\n";
+        if (estimate == null || !estimate.optBoolean("available")) {
+            detail += estimate == null ? "Connect to refresh this window's estimate."
+                : estimate.optString("reason", "Estimate unavailable");
+        } else {
+            JSONObject assumptions = estimate.optJSONObject("assumptions");
+            detail += "ROUGH PLAN ESTIMATE · Simple\nIf the full planned heating OFF window runs, with the assumed reheating afterwards.\n\n";
+            detail += String.format(Locale.getDefault(),
+                "Estimated net: %+.2f SEK · %+.3f kWh\n\nAvoided heating: %.2f SEK\nReheating: %.2f SEK\nStandby: %.2f SEK\nPi electricity: %.2f SEK\n\n",
+                estimate.optDouble("net_sek"), estimate.optDouble("net_kwh"), estimate.optDouble("avoided_sek"),
+                estimate.optDouble("rebound_sek"), estimate.optDouble("standby_sek"), estimate.optDouble("pi_sek"));
+            if (assumptions != null) {
+                detail += String.format(Locale.getDefault(),
+                    "Uses your estimate settings: %.0f W average pump input, %.0f%% reheating over %.2f h.\nVariable charges: %.2f SEK/kWh before %.0f%% VAT.\n\n",
+                    assumptions.optDouble("simple_power_watts"), assumptions.optDouble("simple_reheat_percent"),
+                    assumptions.optDouble("recovery_hours"), assumptions.optDouble("variable_tariff_sek_per_kwh"), assumptions.optDouble("vat_percent"));
+                if (!estimate.optBoolean("price_complete")) detail += String.format(Locale.getDefault(),
+                    "Fallback price used: %.2f SEK/kWh all-in for missing prices or interrupted reheating. Published prices replace missing-price allowances.\n\n",
+                    assumptions.optDouble("simple_fallback_sek_per_kwh"));
+            }
+            if (estimate.optBoolean("recovery_interrupted")) detail += "The next planned OFF interrupts recovery; remaining reheating is charged at the fallback price.\n\n";
+            detail += "Net = avoided heating − reheating − standby − Pi. Pi cost covers this OFF and its recovery only. Negative means estimated added cost.\n\n";
+        }
+        detail += "This is a conditional plan estimate, not recorded or metered savings. The window may be paused, skipped or shortened. Recorded OFF-session estimates are in Stats.";
+        TextView body = text(detail, 14, INK); body.setTextIsSelectable(true);
+        body.setPadding(dp(20), dp(14), dp(20), dp(18));
+        ScrollView scroll = new ScrollView(activity); scroll.addView(body);
+        new AlertDialog.Builder(activity).setTitle("OFF-window estimate").setView(scroll).setPositiveButton("Close", null).show();
+    }
     private String policyName(String value) {
         if ("expensive".equals(value)) return "Expensive-day policy";
         if ("split_peak".equals(value)) return "Two-peak policy";
@@ -446,15 +511,14 @@ final class EnergyDashboard extends LinearLayout {
         nextInterval.setContentDescription("Inspect next " + step);
         if (interval == null) {
             selectedTime.setText("No price intervals yet"); selectedPrice.setText("");
-            selectedState.setText("Published values will appear here. No missing prices are estimated."); return;
+            selectedState.setText(""); return;
         }
-        selectedTime.setText(window(interval, true));
+        selectedTime.setText(window(interval, false));
         selectedPrice.setText(ore(interval.optDouble("price")));
         boolean off = interval.optBoolean("off");
         double average = selectedPlan == null ? Double.NaN : selectedPlan.optDouble("average_price", Double.NaN);
-        String comparison = Double.isFinite(average) ? String.format(Locale.getDefault(), " · %+.1f vs day average", (interval.optDouble("price") - average) * 100) : "";
-        selectedState.setText((off ? "Planned OFF" : "No planned OFF") + comparison
-            + "\nTap, drag or step through each " + step + " · öre/kWh" + sourceNote(interval));
+        String comparison = Double.isFinite(average) ? String.format(Locale.getDefault(), " · %+.1f öre vs avg", (interval.optDouble("price") - average) * 100) : "";
+        selectedState.setText((off ? "Planned OFF" : "No planned OFF") + comparison + sourceNote(interval));
         selectedState.setTextColor(off ? WARNING : MUTED);
     }
 
@@ -526,6 +590,10 @@ final class EnergyDashboard extends LinearLayout {
                     result.append("\n").append(window(row, true));
                     if (number(row, "hours")) result.append(" · ").append(hours(row.optDouble("hours")));
                     if (number(row, "average_price")) result.append("\nWindow average: ").append(ore(row.optDouble("average_price")));
+                    result.append("\n").append(estimateLabel(row)).append(" · Simple plan estimate");
+                    JSONObject estimate = row.optJSONObject("savings_estimate");
+                    if (estimate != null && estimate.optBoolean("available") && !estimate.optBoolean("price_complete"))
+                        result.append(" · fallback price used");
                     result.append("\n");
                 }
                 result.append("\n").append(string(plan, "explanation"));
@@ -541,6 +609,7 @@ final class EnergyDashboard extends LinearLayout {
             result.append(string(status, "message")).append("\n\n");
             result.append("Clock synchronized this boot: ").append(status.has("clock_ready") ? status.optBoolean("clock_ready") ? "yes" : "no" : "unavailable").append("\n");
             result.append("Scheduler owns an OFF: ").append(status.optBoolean("automation_off") ? "yes" : "no").append("\n");
+            result.append("Paused until Resume: ").append(status.optBoolean("paused_indefinitely") ? "yes" : "no").append("\n");
             result.append("Accounted automatic OFF today: ").append(number(status, "used_off_hours_today") ? hours(status.optDouble("used_off_hours_today")) : "unavailable").append("\n");
             for (String key : new String[]{"paused_until", "recovery_until", "last_refresh", "last_tick"})
                 result.append(label(key)).append(": ").append(number(status, key) && status.optDouble(key) > 0 ? time(status.optDouble(key), "yyyy-MM-dd HH:mm:ss 'UTC'XXX") : "none recorded").append("\n");
@@ -560,7 +629,7 @@ final class EnergyDashboard extends LinearLayout {
             Iterator<String> keys = origin.keys();
             while (keys.hasNext()) { String key = keys.next(); result.append(label(key)).append(": ").append(origin.opt(key)).append("\n"); }
         }
-        result.append("\nAutomation runs on the Pi while the phone is closed. Manual controls pause automation for 24 hours. Planned hours are separate from elapsed OFF accounting. No consumption, savings or room temperature is measured.");
+        result.append("\nAutomation runs on the Pi while the phone is closed. Manual settings keep automation running; power overrides last until a scheduled window boundary. Pause lasts until Resume. Planned hours are separate from elapsed OFF accounting. Electricity use and savings are estimates.");
         return result.toString();
     }
     private String eventText(JSONObject snapshot) {

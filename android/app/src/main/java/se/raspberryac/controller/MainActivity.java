@@ -3,6 +3,7 @@ package se.raspberryac.controller;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.pm.PackageManager;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -16,6 +17,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,25 +32,32 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class MainActivity extends Activity implements AcClient.Listener {
-    private static final int INK = Color.rgb(20, 43, 53), MUTED = Color.rgb(94, 115, 123);
-    private static final int TEAL = Color.rgb(8, 127, 121), PALE = Color.rgb(229, 242, 239);
-    private static final int PAPER = Color.rgb(242, 245, 245), AMBER = Color.rgb(233, 162, 59);
+    private static final int INK = Ui.INK, MUTED = Ui.MUTED, TEAL = Ui.GREEN, PALE = 0xffeaf1e9;
+    private static final int PAPER = Ui.PAPER, AMBER = 0xffffd192;
+    private static final String[] NAV_ICONS = {"energy","stats","remote","system"};
     private final List<Button> controls = new ArrayList<>();
     private final Map<String, Button> modes = new LinkedHashMap<>();
     private final List<Button> tabs = new ArrayList<>();
     private AcClient client;
-    private JSONObject state = new JSONObject(), energy = new JSONObject();
+    private JSONObject state = new JSONObject(), energy = new JSONObject(), stats = new JSONObject(), backup = new JSONObject();
     private boolean connected, busy;
     private TextView status, rememberedPower, modeTitle, source, swingState, remoteSummary;
-    private TextView systemStatus, systemState, systemEnergy;
+    private TextView systemStatus, systemState, systemEnergy, workerClock, workerOff, workerTick, workerRefresh, workerTotal, workerRecovery;
+    private LinearLayout workerMetrics;
+    private View connectionDot;
     private Button pair, minus, plus, fan, eco, highPower;
     private SetpointView setpoint;
     private EnergyDashboard dashboard;
     private EnergyDialog energyDialog;
+    private ComfortDialog comfortDialog;
+    private RoomClimateView energyRoom, remoteRoom;
+    private StatsDashboard statsDashboard;
+    private StatsDialog statsDialog;
+    private SettingsPanel settingsPanel;
     private LinearLayout[] pages;
     private ScrollView scroll;
     private int selectedPage;
-    private final int[] pageScroll = new int[3];
+    private final int[] pageScroll = new int[4];
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -61,6 +71,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     }
     @Override protected void onResume() {
         super.onResume();
+        statsDashboard.foreground();
         if (needsLocalPermission()) {
             connection("Allow local network access to find your Pi", false, false, false);
             requestPermissions(new String[]{"android.permission.ACCESS_LOCAL_NETWORK"}, 37);
@@ -78,13 +89,18 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     @Override protected void onPause() {
         connected = busy = false;
         if (energyDialog != null) energyDialog.failed();
+        if (comfortDialog != null) comfortDialog.failed();
+        if (statsDialog != null) statsDialog.failed();
         updateEnabled();
         updateEnergy();
         client.stop();
         super.onPause();
     }
     @Override protected void onDestroy() {
+        if (settingsPanel != null) settingsPanel.dismiss();
         if (energyDialog != null) energyDialog.dismiss();
+        if (comfortDialog != null) comfortDialog.dismiss();
+        if (statsDialog != null) statsDialog.dismiss();
         client.close();
         super.onDestroy();
     }
@@ -127,7 +143,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         return view;
     }
     private void paintButton(Button button, int fill, int ink) {
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x25087F79), background(fill, 14), null));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30116c52), background(fill, 14), null));
         button.setTextColor(ink);
     }
     private void row(LinearLayout parent, Button... buttons) {
@@ -143,7 +159,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private LinearLayout card(LinearLayout parent, boolean dark) {
         LinearLayout result = column();
         result.setPadding(dp(20), dp(20), dp(20), dp(20));
-        result.setBackground(background(dark ? INK : Color.WHITE, 22));
+        result.setBackground(background(dark ? Ui.PINE : Color.WHITE, 22));
         parent.addView(result, new LinearLayout.LayoutParams(-1, -2));
         return result;
     }
@@ -152,11 +168,11 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         label.setLetterSpacing(0.1f); label.setTypeface(null, Typeface.BOLD);
         parent.addView(label); gap(parent, 12);
     }
-    private void pageHeading(LinearLayout parent, String title, String subtitle) {
+    private void pageHeading(LinearLayout parent, String title) {
         TextView heading = text(title, 28, INK);
-        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        parent.addView(heading); gap(parent, 3);
-        parent.addView(text(subtitle, 13, MUTED)); gap(parent, 18);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); heading.setLetterSpacing(-.032f);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        parent.addView(heading); gap(parent, 12);
     }
 
     private void buildUi() {
@@ -166,43 +182,63 @@ public final class MainActivity extends Activity implements AcClient.Listener {
             return insets.consumeSystemWindowInsets();
         });
         LinearLayout header = column();
-        header.setPadding(dp(20), dp(12), dp(20), dp(10));
+        header.setPadding(dp(18), dp(4), dp(12), dp(4));
         LinearLayout brand = new LinearLayout(this); brand.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("Raspberry AC", 23, INK); title.setTypeface(null, Typeface.BOLD);
-        brand.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView local = text("LOCAL / IR", 10, TEAL); local.setLetterSpacing(0.1f);
-        local.setTypeface(null, Typeface.BOLD); brand.addView(local);
-        header.addView(brand); gap(header, 6);
-        status = text("Finding your Pi…", 12, MUTED);
+        ImageView logo = new ImageView(this); logo.setScaleType(ImageView.ScaleType.CENTER);
+        logo.setImageDrawable(Ui.icon(this,"brand",Ui.MINT,26)); logo.setBackground(background(Ui.PINE,12));
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        brand.addView(logo, new LinearLayout.LayoutParams(dp(40),dp(40)));
+        LinearLayout identity = column(); identity.setPadding(dp(10),0,dp(4),0);
+        TextView title = text("Raspberry AC", 17, INK); title.setTypeface(null, Typeface.BOLD);
+        identity.addView(title);
+        LinearLayout connectionLine = new LinearLayout(this); connectionLine.setGravity(Gravity.CENTER_VERTICAL);
+        connectionDot = new View(this); connectionDot.setBackground(background(MUTED,4));
+        connectionLine.addView(connectionDot, new LinearLayout.LayoutParams(dp(6),dp(6)));
+        status = text("Finding your Pi…", 12, MUTED); status.setPadding(dp(5),0,0,0);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        header.addView(status);
+        connectionLine.addView(status); identity.addView(connectionLine);
+        brand.addView(identity, new LinearLayout.LayoutParams(0,-2,1));
+        settingsPanel = new SettingsPanel(this, this::energyDialog, this::comfortDialog, this::statsDialog,
+            () -> RemoteDialog.show(this, client));
+        ImageButton gear = Ui.iconButton(this,"settings","Settings",v -> { updateSettingsPanel(); settingsPanel.show(); });
+        gear.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30116c52),background(Color.WHITE,24),null));
+        brand.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        header.addView(brand); root.addView(header);
         pair = button("Pair with your Pi", view -> pairingDialog(), false);
         header.addView(pair, new LinearLayout.LayoutParams(-1, -2)); pair.setVisibility(View.GONE);
-        gap(header, 12);
         LinearLayout nav = new LinearLayout(this);
-        nav.setPadding(dp(4), dp(4), dp(4), dp(4)); nav.setBackground(background(Color.rgb(225, 232, 233), 18));
-        String[] names = {"Energy", "Remote", "System"};
+        nav.setPadding(dp(6), dp(3), dp(6), dp(3)); nav.setBackgroundColor(Color.WHITE);
+        String[] names = {"Energy", "Stats", "Remote", "System"};
         for (int i = 0; i < names.length; i++) {
             final int page = i;
             Button tab = button(names[i], view -> showPage(page), false);
-            tab.setTypeface(null, Typeface.BOLD);
+            tab.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+            tab.setTextSize(12); tab.setGravity(Gravity.CENTER); tab.setCompoundDrawablePadding(dp(3));
+            tab.setPadding(dp(2), dp(5), dp(2), dp(5));
             tabs.add(tab); nav.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
         }
-        header.addView(nav); root.addView(header);
         scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.setClipToPadding(false);
-        scroll.setPadding(dp(16), dp(10), dp(16), dp(24));
+        scroll.setPadding(dp(16), dp(8), dp(16), dp(20));
         LinearLayout content = column(); scroll.addView(content);
-        pages = new LinearLayout[]{column(), column(), column()};
+        pages = new LinearLayout[]{column(), column(), column(), column()};
         for (LinearLayout page : pages) content.addView(page, new LinearLayout.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        View hairline = new View(this); hairline.setBackgroundColor(Ui.LINE); root.addView(hairline,new LinearLayout.LayoutParams(-1,dp(1)));
+        root.addView(nav);
 
-        pageHeading(pages[0], "Energy overview", "Spot prices and automatic OFF windows.");
-        dashboard = new EnergyDashboard(this, new EnergyDashboard.Callback() {
-            @Override public void configure() { energyDialog(); }
-            @Override public void pause() { client.pauseEnergy(energyPaused() ? 0 : 24); }
-        });
+        pageHeading(pages[0], "Energy overview");
+        energyRoom = new RoomClimateView(this);
+        dashboard = new EnergyDashboard(this, paused -> client.pauseEnergy(paused));
+        dashboard.setRoomCard(energyRoom);
         pages[0].addView(dashboard);
-        buildRemote(pages[1]); buildSystem(pages[2]);
+        pageHeading(pages[1], "Savings estimates");
+        statsDashboard = new StatsDashboard(this, new StatsDashboard.Callback() {
+            @Override public void configure() { statsDialog(); }
+            @Override public void refresh() { client.refreshStats(); }
+            @Override public void export() { exportStats(); }
+        });
+        pages[1].addView(statsDashboard);
+        buildRemote(pages[2]); buildSystem(pages[3]);
         setContentView(root); showPage(0); updateEnabled(); updateEnergy();
     }
 
@@ -212,16 +248,22 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         for (int i = 0; i < pages.length; i++) {
             pages[i].setVisibility(i == page ? View.VISIBLE : View.GONE);
             tabs.get(i).setSelected(i == page);
-            paintButton(tabs.get(i), i == page ? INK : Color.TRANSPARENT, i == page ? Color.WHITE : MUTED);
+            int tint = i == page ? Ui.GREEN : MUTED;
+            paintButton(tabs.get(i), i == page ? 0xffdeeee1 : Color.TRANSPARENT, tint);
+            tabs.get(i).setCompoundDrawables(null, Ui.icon(this,NAV_ICONS[i],tint,20), null, null);
         }
         final int y = pageScroll[page]; scroll.post(() -> scroll.scrollTo(0, y));
+        if (page == 1) statsDashboard.shown();
+    }
+    @Override public void onBackPressed() {
+        if (selectedPage != 0) showPage(0); else super.onBackPressed();
     }
 
     private void buildRemote(LinearLayout content) {
-        pageHeading(content, "Climate remote", "Commands go directly to your Pi over Wi-Fi.");
+        pageHeading(content, "Climate remote");
         LinearLayout hero = card(content, true);
-        TextView kicker = text("LAST KNOWN SETTINGS", 11, Color.rgb(157, 185, 191));
-        kicker.setLetterSpacing(.1f); hero.addView(kicker); gap(hero, 10);
+        TextView kicker = text("LAST KNOWN SETTINGS", 11, Ui.MINT);
+        kicker.setLetterSpacing(.12f); kicker.setTypeface(null,Typeface.BOLD); hero.addView(kicker); gap(hero, 6);
         LinearLayout modeRow = new LinearLayout(this); modeRow.setGravity(Gravity.CENTER_VERTICAL);
         modeTitle = text("Waiting for the Pi", 24, Color.WHITE); modeTitle.setTypeface(null, Typeface.BOLD);
         modeRow.addView(modeTitle, new LinearLayout.LayoutParams(0, -2, 1));
@@ -232,26 +274,28 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         plus = button("+", view -> client.send("temperature", state.optInt("temp", 23) + 1), true);
         minus.setTextSize(26); plus.setTextSize(26);
         minus.setContentDescription("Decrease temperature"); plus.setContentDescription("Increase temperature");
-        paintButton(minus, 0xff29434d, Color.WHITE); paintButton(plus, 0xff29434d, Color.WHITE);
+        paintButton(minus, 0xff285348, Color.WHITE); paintButton(plus, 0xff285348, Color.WHITE);
         temperatureRow.addView(minus, new LinearLayout.LayoutParams(dp(48), dp(52)));
         setpoint = new SetpointView(this);
         temperatureRow.addView(setpoint, new LinearLayout.LayoutParams(0, dp(182), 1));
         temperatureRow.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(52)));
         hero.addView(temperatureRow);
-        remoteSummary = text("Fan —  ·  Swing —", 13, 0xffbbced2); remoteSummary.setGravity(Gravity.CENTER);
+        remoteSummary = text("Fan —  ·  Swing —", 13, 0xffcee2d7); remoteSummary.setGravity(Gravity.CENTER);
         hero.addView(remoteSummary); gap(hero, 18);
-        Button on = button("Turn on", view -> client.send("on", null), true); paintButton(on, TEAL, Color.WHITE);
-        Button off = button("Turn off", view -> client.send("off", null), true); paintButton(off, 0xff29434d, Color.WHITE);
+        Button on = button("Turn on", view -> client.send("on", null), true); paintButton(on, Ui.MINT, Ui.PINE);
+        Button off = button("Turn off", view -> client.send("off", null), true); paintButton(off, 0xff285348, Color.WHITE);
         row(hero, on, off); gap(content, 14);
 
-        LinearLayout operation = card(content, false); label(operation, "OPERATING MODE");
+        LinearLayout operation = card(content, false);
+        infoLabel(operation, "Operating mode", "A mode change turns power on and clears ECO and Hi Power. Temperature and fan changes keep automation running. Dry mode sets the fan to Auto.");
         for (String mode : new String[]{"heat", "cool", "auto", "dry", "fan"})
             modes.put(mode, button(capitalize(mode), view -> client.send("mode", mode), true));
         row(operation, modes.get("heat"), modes.get("cool"), modes.get("auto")); gap(operation, 8);
-        row(operation, modes.get("dry"), modes.get("fan")); gap(operation, 10);
-        operation.addView(text("A mode change turns power on and clears ECO / Hi Power.", 12, MUTED)); gap(operation, 16);
+        row(operation, modes.get("dry"), modes.get("fan")); gap(operation, 12);
         fan = button("Fan: Auto", view -> fanDialog(), true); row(operation, fan); gap(content, 14);
 
+        remoteRoom = new RoomClimateView(this);
+        content.addView(remoteRoom); gap(content, 14);
         LinearLayout airflow = card(content, false); label(airflow, "AIRFLOW & LOUVRE");
         swingState = text("Swing: unknown", 14, MUTED); airflow.addView(swingState); gap(airflow, 12);
         row(airflow, button("Swing on", view -> client.send("swing", "on"), true),
@@ -259,33 +303,57 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         row(airflow, button("Toggle swing", view -> client.send("swing", "toggle"), true),
             button("Fix / step", view -> client.send("fix", null), true)); gap(content, 14);
 
-        LinearLayout features = card(content, false); label(features, "PERFORMANCE");
+        LinearLayout features = card(content, false);
+        infoLabel(features, "Performance", "ECO and Hi Power are available in Auto, Heat and Cool.");
         eco = button("ECO", view -> client.send("eco", "eco".equals(state.optString("boost")) ? "off" : "on"), true);
         highPower = button("Hi Power", view -> client.send("hi-power", "hi-power".equals(state.optString("boost")) ? "off" : "on"), true);
-        row(features, eco, highPower); gap(features, 10);
-        features.addView(text("Available in Auto, Heat and Cool.", 12, MUTED)); gap(content, 16);
-        source = text("", 12, MUTED); content.addView(source); gap(content, 8);
-        content.addView(text("Manual controls pause price automation for 24 hours. The heat pump cannot report its settings; handset changes appear when the Pi receives them.", 12, MUTED));
+        row(features, eco, highPower); gap(content, 14);
+        LinearLayout provenance = new LinearLayout(this); provenance.setGravity(Gravity.CENTER_VERTICAL);
+        source = text("", 12, MUTED); provenance.addView(source,new LinearLayout.LayoutParams(0,-2,1));
+        provenance.addView(Ui.info(this,"Last known settings","The Pi records the last command it sent or heard from the handset. Infrared does not report the heat pump’s actual state. Manual power overrides last until a scheduled window boundary; an explicit pause lasts until you resume."));
+        content.addView(provenance);
+    }
+    private void infoLabel(LinearLayout parent,String label,String explanation) {
+        LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(label,18,INK); title.setTypeface(Typeface.create("sans-serif-medium",0));
+        r.addView(title,new LinearLayout.LayoutParams(0,-2,1)); r.addView(Ui.info(this,label,explanation));
+        parent.addView(r); gap(parent,4);
     }
 
     private void buildSystem(LinearLayout content) {
-        pageHeading(content, "System & data", "The evidence behind the dashboard.");
-        LinearLayout connection = card(content, false); label(connection, "CONNECTION");
-        systemStatus = text("Finding your Pi…", 17, INK); connection.addView(systemStatus); gap(connection, 12);
-        row(connection, button("Reconnect", view -> client.reconnect(), false),
-            button("Connection details", view -> connectionDetails(), false)); gap(connection, 10);
-        connection.addView(text("Automatic discovery · Identity-checked Pi · Local network", 12, MUTED)); gap(content, 14);
+        pageHeading(content, "System & data");
+        LinearLayout connection = card(content, true);
+        TextView eyebrow = text("RASPBERRY PI  /  3 B+",11,Ui.MINT); eyebrow.setLetterSpacing(.12f);
+        eyebrow.setTypeface(null,Typeface.BOLD); connection.addView(eyebrow); gap(connection,8);
+        systemStatus = text("Finding your Pi…", 22, Color.WHITE); connection.addView(systemStatus); gap(connection, 18);
+        Button details = button("Connection details",view -> connectionDetails(),false);
+        Button reconnect = button("Reconnect",view -> client.reconnect(),false);
+        paintButton(details,Ui.MINT,Ui.PINE); paintButton(reconnect,0xff285348,Color.WHITE);
+        row(connection,details,reconnect); gap(content,14);
         LinearLayout telemetry = card(content, false); label(telemetry, "SCHEDULER HEALTH");
-        systemEnergy = text("Connect to load worker diagnostics.", 14, INK); telemetry.addView(systemEnergy); gap(content, 14);
-        LinearLayout ir = card(content, false); label(ir, "IR STATE PROVENANCE");
+        systemEnergy = text("Waiting for the Pi", 13, MUTED); telemetry.addView(systemEnergy);
+        workerMetrics = column(); telemetry.addView(workerMetrics);
+        workerClock = reading(workerMetrics,"Clock"); workerOff = reading(workerMetrics,"Schedule owns OFF");
+        workerTotal = reading(workerMetrics,"Accounted OFF today"); workerRefresh = reading(workerMetrics,"Price refresh");
+        workerTick = reading(workerMetrics,"Worker tick"); workerRecovery = reading(workerMetrics,"Recovery deadline"); gap(content,14);
+        LinearLayout ir = card(content, false); label(ir, "LAST KNOWN IR STATE");
         systemState = text("No saved settings yet.", 14, INK); ir.addView(systemState); gap(ir, 12);
         row(ir, button("Inspect state JSON", view -> jsonDialog("Last known IR state", state), false)); gap(content, 14);
-        LinearLayout about = card(content, false); label(about, "ABOUT THIS CONTROLLER");
-        about.addView(text("Raspberry AC  " + appVersion(), 17, INK)); gap(about, 8);
-        about.addView(text("Toshiba WH-TG01NE · Raspberry Pi 3 B+\n38 kHz infrared · Europe/Stockholm\nNo appliance feedback or room-temperature sensor.\nSpot prices exclude supplier fees, grid fees and taxes. Price shifting does not measure consumption or savings.", 13, MUTED)); gap(about, 16);
+        LinearLayout about = card(content, false); label(about, "CONTROLLER");
+        reading(about,"App version").setText(appVersion()); reading(about,"Remote").setText("Toshiba WH-TG01NE");
+        reading(about,"Infrared").setText("38 kHz"); reading(about,"Room sensor").setText("DHT22");
+        reading(about,"Time zone").setText("Europe/Stockholm"); gap(about, 12);
         row(about, button("Forget pairing", view -> new AlertDialog.Builder(this).setTitle("Forget this Pi?")
             .setMessage("You'll need a new pairing code to connect again.").setNegativeButton("Keep pairing", null)
             .setPositiveButton("Forget", (dialog, which) -> client.forget()).show(), false));
+    }
+    private TextView reading(LinearLayout parent,String name) {
+        View divider=new View(this); divider.setBackgroundColor(Ui.LINE); parent.addView(divider,new LinearLayout.LayoutParams(-1,1));
+        LinearLayout r=new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0,dp(9),0,dp(9));
+        r.addView(text(name,13,MUTED),new LinearLayout.LayoutParams(0,-2,.86f));
+        TextView value=text("—",14,INK); value.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        value.setTypeface(Typeface.create("sans-serif-medium",0));
+        r.addView(value,new LinearLayout.LayoutParams(0,-2,1.14f)); parent.addView(r); return value;
     }
     private void connectionDetails() {
         new AlertDialog.Builder(this).setTitle("Connection details")
@@ -307,6 +375,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         view.setSelected(selected);
     }
     private void updateEnabled() {
+        updateSettingsPanel();
         boolean enabled = connected && !busy && state.has("temp");
         for (Button control : controls) { control.setEnabled(enabled); control.setAlpha(enabled ? 1f : .38f); }
         int temp = state.optInt("temp", 23);
@@ -317,16 +386,23 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         boolean features = enabled && !dry && !state.optString("mode").equals("fan");
         eco.setEnabled(features); highPower.setEnabled(features);
         eco.setAlpha(features ? 1 : .38f); highPower.setAlpha(features ? 1 : .38f);
-        if (dashboard != null) dashboard.update(energy, connected, busy);
         if (energyDialog != null) energyDialog.setAvailable(connected && !busy);
+        if (comfortDialog != null) comfortDialog.setAvailable(connected && !busy);
+        if (energyRoom != null) energyRoom.update(energy, state, connected, busy);
+        if (remoteRoom != null) remoteRoom.update(energy, state, connected, busy);
+        if (statsDashboard != null) statsDashboard.update(stats, backup, connected, busy);
+        if (statsDialog != null) statsDialog.setAvailable(connected && !busy);
     }
     @Override public void connection(String message, boolean connected, boolean canPair, boolean busy) {
         this.connected = connected; this.busy = busy;
-        status.setText(message);
+        if (!message.contentEquals(status.getText())) status.setText(message);
+        connectionDot.setBackground(background(connected ? (busy ? 0xffad7118 : TEAL) : MUTED,4));
         status.setTextColor(connected ? TEAL : MUTED);
         systemStatus.setText(message);
         pair.setVisibility(canPair ? View.VISIBLE : View.GONE); pair.setEnabled(canPair && !busy);
         if (!connected && energyDialog != null) energyDialog.failed();
+        if (!connected && comfortDialog != null) comfortDialog.failed();
+        if (!connected && statsDialog != null) statsDialog.failed();
         updateEnabled(); updateEnergy();
     }
     @Override public void state(JSONObject value) {
@@ -334,8 +410,11 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         boolean known = state.has("temp"); setpoint.update(state.optInt("temp", 23), known);
         if (known) {
             modeTitle.setText(capitalize(state.optString("mode")));
-            rememberedPower.setText(state.optBoolean("power") ? "LAST: ON" : "LAST: OFF");
-            rememberedPower.setTextColor(state.optBoolean("power") ? 0xff7bdfc8 : AMBER);
+            boolean power = state.optBoolean("power");
+            rememberedPower.setText(power ? "Power on" : "Power off");
+            rememberedPower.setTextColor(power ? Ui.MINT : AMBER);
+            rememberedPower.setPadding(dp(10),dp(5),dp(10),dp(5));
+            rememberedPower.setBackground(background(0xff285348,16));
             String speed = capitalize(state.optString("fan", "auto"));
             fan.setText("Fan: " + speed + (state.optString("mode").equals("dry") ? " (dry mode)" : "  ▾"));
             String swing = state.isNull("swing") ? "unknown" : state.optString("swing");
@@ -353,16 +432,52 @@ public final class MainActivity extends Activity implements AcClient.Listener {
             swingState.setText("Swing: unknown"); remoteSummary.setText("Fan —  ·  Swing —"); source.setText("");
             systemState.setText("No saved settings yet.");
         }
-        for (Map.Entry<String, Button> mode : modes.entrySet()) selected(mode.getValue(), mode.getKey().equals(state.optString("mode")));
+        for (Map.Entry<String, Button> mode : modes.entrySet()) {
+            boolean active = mode.getKey().equals(state.optString("mode"));
+            Button b = mode.getValue(); selected(b,active);
+            b.setCompoundDrawables(null,Ui.icon(this,mode.getKey(),active ? Color.WHITE : TEAL,19),null,null);
+            b.setCompoundDrawablePadding(dp(3));
+        }
         selected(eco, "eco".equals(state.optString("boost"))); selected(highPower, "hi-power".equals(state.optString("boost")));
         updateEnabled();
     }
     @Override public void energy(JSONObject value) {
-        energy = value; if (energyDialog != null) energyDialog.saved(); updateEnergy(); updateEnabled();
+        energy = value; if (energyDialog != null) energyDialog.saved();
+        if (comfortDialog != null) comfortDialog.saved(); updateEnergy(); updateEnabled();
     }
-    private boolean energyPaused() {
-        JSONObject status = energy.optJSONObject("status");
-        return status != null && status.optDouble("paused_until", 0) > System.currentTimeMillis() / 1000.;
+    @Override public void stats(JSONObject value) {
+        stats = value;
+        updateSettingsPanel();
+        if (statsDashboard != null) statsDashboard.update(stats, backup, connected, busy);
+    }
+    @Override public void statsSync(boolean live, String message) { statsDashboard.sync(live, message); }
+    @Override public void statsSaved() { if (statsDialog != null) statsDialog.saved(); }
+    @Override public void backup(JSONObject value) {
+        backup = value;
+        if (statsDashboard != null) statsDashboard.update(stats, backup, connected, busy);
+    }
+    private void statsDialog() {
+        if (!connected || busy || statsDialog != null) return;
+        JSONObject config = stats.optJSONObject("config"); if (config == null) return;
+        statsDialog = new StatsDialog(this, config, new StatsDialog.Callback() {
+            @Override public void save(JSONObject value) { client.saveStats(value); }
+            @Override public void closed() { statsDialog = null; }
+        });
+        statsDialog.show(true);
+    }
+    private void exportStats() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_TITLE, "raspberry-ac-stats-" + new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date()) + ".zip");
+        try { startActivityForResult(intent, 82); }
+        catch (Exception error) { Toast.makeText(this, "No file destination is available.", Toast.LENGTH_LONG).show(); }
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == 82 && result == RESULT_OK && data != null && data.getData() != null) client.exportStats(data.getData());
+    }
+    private void updateSettingsPanel() {
+        if (settingsPanel != null) settingsPanel.update(connected,busy,energy.optJSONObject("config"),stats.optJSONObject("config"));
     }
     private String timestamp(double seconds) {
         if (seconds <= 0 || !Double.isFinite(seconds)) return "Not available";
@@ -374,17 +489,22 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         if (dashboard == null) return;
         dashboard.update(energy, connected, busy);
         JSONObject details = energy.optJSONObject("status");
-        if (details == null) { systemEnergy.setText("Connect to load worker diagnostics."); return; }
-        StringBuilder lines = new StringBuilder(connected ? "Live Pi status" : "Saved data · Offline");
-        lines.append("\nClock: ").append(details.optBoolean("clock_ready") ? "Synchronized" : "Waiting for synchronization");
-        lines.append("\nPrice refresh: ").append(timestamp(details.optDouble("last_refresh", 0)));
-        lines.append("\nWorker tick: ").append(timestamp(details.optDouble("last_tick", 0)));
-        lines.append(String.format(Locale.getDefault(), "\nAccounted OFF today: %.2f h", details.optDouble("used_off_hours_today", 0)));
-        lines.append("\nScheduler-owned OFF: ").append(details.optBoolean("automation_off") ? "Yes (command record)" : "No");
-        if (details.optDouble("recovery_until", 0) > 0) lines.append("\nRecovery deadline: ").append(timestamp(details.optDouble("recovery_until")));
+        workerMetrics.setVisibility(details == null ? View.GONE : View.VISIBLE);
+        systemEnergy.setVisibility(View.VISIBLE);
+        if (details == null) { systemEnergy.setText("Waiting for the Pi"); return; }
+        workerClock.setText(details.optBoolean("clock_ready") ? "Synchronized" : "Waiting for sync");
+        workerOff.setText(details.optBoolean("automation_off") ? "Yes · command recorded" : "No");
+        workerTotal.setText(String.format(Locale.getDefault(),"%.2f h",details.optDouble("used_off_hours_today",0)));
+        workerRefresh.setText(timestamp(details.optDouble("last_refresh",0)));
+        workerTick.setText(timestamp(details.optDouble("last_tick",0)));
+        double recovery = details.optDouble("recovery_until",0);
+        workerRecovery.setText(recovery > 0 ? timestamp(recovery) : "None");
+        java.util.ArrayList<String> notices = new java.util.ArrayList<>();
+        if (!connected) notices.add("Offline · saved readings");
         for (String key : new String[]{"pause_reason", "control_error", "last_error"})
-            if (!details.isNull(key) && !details.optString(key).isEmpty()) lines.append("\n").append(key.replace('_', ' ')).append(": ").append(details.optString(key));
-        systemEnergy.setText(lines.toString());
+            if (!details.isNull(key) && !details.optString(key).isEmpty()) notices.add(details.optString(key));
+        systemEnergy.setText(android.text.TextUtils.join("\n",notices));
+        systemEnergy.setVisibility(notices.isEmpty() ? View.GONE : View.VISIBLE);
     }
     private void energyDialog() {
         if (!connected || busy || energyDialog != null) return;
@@ -395,8 +515,19 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         });
         energyDialog.show(true); client.refreshEnergy();
     }
+    private void comfortDialog() {
+        if (!connected || busy || comfortDialog != null) return;
+        JSONObject config = energy.optJSONObject("config"); if (config == null) return;
+        comfortDialog = new ComfortDialog(this, config, new EnergyDialog.Callback() {
+            @Override public void save(JSONObject value) { client.saveEnergy(value); }
+            @Override public void closed() { comfortDialog = null; }
+        });
+        comfortDialog.show(true);
+    }
     @Override public void error(String message) {
         if (energyDialog != null) energyDialog.failed(); Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        if (comfortDialog != null) comfortDialog.failed();
+        if (statsDialog != null) statsDialog.failed();
     }
     private void pairingDialog() {
         EditText code = new EditText(this); code.setSingleLine(true); code.setHint("8-character pairing code");

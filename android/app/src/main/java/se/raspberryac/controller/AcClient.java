@@ -41,14 +41,27 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Foreground-only discovery and state polling; control requests are never replayed. */
 final class AcClient {
+    interface Connector {
+        HttpURLConnection open(Network network, URL target) throws Exception;
+    }
     interface Listener {
         void connection(String message, boolean connected, boolean canPair, boolean busy);
         void state(JSONObject state);
         void energy(JSONObject energy);
+        void stats(JSONObject stats);
+        void statsSync(boolean live, String message);
+        void statsSaved();
+        void backup(JSONObject backup);
         void error(String message);
     }
 
     private static final String TYPE = "_raspberry-ac._tcp.";
+    private final Context context;
+    private final Connector connector;
+    private StatsBackup statsBackup;
+    private boolean refreshingStats, backingUp;
+    private long nextStats;
+    private final ExecutorService exports = Executors.newSingleThreadExecutor();
     private final ConnectivityManager connectivity;
     private final NsdManager nsd;
     private final WifiManager wifiManager;
@@ -68,6 +81,9 @@ final class AcClient {
     private Network wifi;
     private Network deviceNetwork;
     private String endpoint = "", instance = "";
+    private volatile RemoteEndpoint remote;
+    private long nextRemote;
+    private String remoteStatus = "Not configured";
     private volatile boolean running;
     private boolean resolving, lookingUp, probing, polling, busy, connected;
     private boolean systemRoute;
@@ -76,11 +92,66 @@ final class AcClient {
     private String nsdStatus = "Not started", dnsStatus = "Not started", apiStatus = "Not checked";
 
     AcClient(Context context, Listener listener) {
+        this(context, listener, (network, target) -> (HttpURLConnection) (network == null
+            ? target.openConnection(Proxy.NO_PROXY) : network.openConnection(target, Proxy.NO_PROXY)));
+    }
+
+    AcClient(Context context, Listener listener, Connector connector) {
+        this.context = context.getApplicationContext();
+        this.connector = connector;
         connectivity = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
         nsd = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
         wifiManager = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         preferences = context.getSharedPreferences("controller", Context.MODE_PRIVATE);
+        try { remote = new RemoteEndpoint(preferences.getString("remote_url", ""),
+            preferences.getString("remote_client_id", ""), preferences.getString("remote_client_secret", "")); }
+        catch (IllegalArgumentException ignored) { remote = new RemoteEndpoint("", "", ""); }
         this.listener = listener;
+    }
+
+    RemoteEndpoint remoteSettings() { return remote; }
+
+    void saveRemote(String address, String id, String secret) {
+        RemoteEndpoint value = new RemoteEndpoint(address, id, secret);
+        preferences.edit().putString("remote_url", value.base).putString("remote_client_id", value.clientId)
+            .putString("remote_client_secret", value.clientSecret).apply();
+        remote = value;
+        reconnect();
+    }
+
+    private boolean remoteAvailable() {
+        return remote.available(deviceNetwork != null, vpnActive(), !pairedInstance().isEmpty() && !token().isEmpty());
+    }
+
+    void loadRemoteFromPi() {
+        if (!running || busy || !connected || endpoint.isEmpty() || remote.matches(endpoint) || token().isEmpty()) {
+            listener.error("Connect on home Wi-Fi before loading remote settings."); return;
+        }
+        busy = true;
+        final int session = generation;
+        final Network network = systemRoute ? null : wifi;
+        final String base = endpoint, credential = token(), expected = pairedInstance();
+        listener.connection("Loading remote settings from your Pi…", true, false, true);
+        io.execute(() -> {
+            if (!current(session)) return;
+            try {
+                JSONObject value = request(network, base, "/v1/remote", null, credential);
+                if (!expected.equals(value.optString("instance_id"))) throw new Exception("Unexpected Pi");
+                RemoteEndpoint settings = new RemoteEndpoint(value.getString("url"), value.getString("client_id"), value.getString("client_secret"));
+                main.post(() -> {
+                    if (!current(session)) return;
+                    busy = false; saveRemote(settings.base, settings.clientId, settings.clientSecret);
+                    listener.error("Remote access loaded. You can now connect using mobile data.");
+                });
+            } catch (Exception error) {
+                main.post(() -> {
+                    if (!current(session)) return;
+                    busy = false;
+                    listener.connection("Connected to your Pi", true, false, false);
+                    listener.error(error instanceof ApiFailure ? error.getMessage() : "Couldn’t load remote settings from your Pi.");
+                });
+            }
+        });
     }
 
     JSONObject cachedState() {
@@ -102,6 +173,8 @@ final class AcClient {
         running = true;
         listener.state(cachedState());
         listener.energy(cachedEnergy());
+        loadStatsBackup();
+        listener.statsSync(false, "Connecting to refresh estimates…");
         listener.connection("Connect to your home Wi-Fi", false, false, false);
         deviceNetwork = connectivity.getActiveNetwork();
         networkCallback = new ConnectivityManager.NetworkCallback() {
@@ -126,21 +199,25 @@ final class AcClient {
                     deviceNetwork = network;
                     // A VPN/default-route change invalidates the identity probe and
                     // queued writes, even if the physical Wi-Fi handle stays the same.
-                    if (wifi != null) reconnect();
+                    reconnect();
                 });
             }
             @Override public void onLost(Network network) {
                 main.post(() -> {
                     if (!running || defaultCallback != this || !network.equals(deviceNetwork)) return;
                     deviceNetwork = null;
-                    if (wifi != null) reconnect();
+                    reconnect();
                 });
             }
         };
         try {
+            connectivity.registerDefaultNetworkCallback(defaultCallback);
+        } catch (SecurityException error) {
+            listener.connection("Allow network access in Settings", false, false, false);
+        }
+        try {
             connectivity.registerNetworkCallback(new NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), networkCallback);
-            connectivity.registerDefaultNetworkCallback(defaultCallback);
             findWifi();
         } catch (SecurityException error) {
             listener.connection("Allow local network access in Settings", false, false, false);
@@ -167,11 +244,12 @@ final class AcClient {
         wifi = null;
         endpoint = "";
         probeQueue.clear();
-        connected = busy = lookingUp = probing = polling = false;
+        connected = busy = lookingUp = probing = polling = refreshingStats = backingUp = false;
+        nextStats = 0;
         systemRoute = false;
     }
 
-    void close() { stop(); io.shutdownNow(); dnsIo.shutdownNow(); }
+    void close() { stop(); io.shutdownNow(); dnsIo.shutdownNow(); exports.shutdown(); }
 
     void reconnect() {
         if (!running) return;
@@ -183,9 +261,11 @@ final class AcClient {
     void forget() {
         pairingGeneration++;
         preferences.edit().clear().apply();
+        remote = new RemoteEndpoint("", "", "");
         instance = "";
         listener.state(new JSONObject());
         listener.energy(new JSONObject());
+        statsBackup = null; listener.stats(new JSONObject()); listener.backup(new JSONObject());
         reconnect();
     }
 
@@ -214,13 +294,15 @@ final class AcClient {
         endpoint = "";
         instance = "";
         probeQueue.clear();
-        connected = busy = polling = lookingUp = probing = false;
+        connected = busy = polling = lookingUp = probing = refreshingStats = backingUp = false;
+        nextStats = 0;
         systemRoute = false;
-        nextFallback = nextDiscovery = 0;
+        nextFallback = nextDiscovery = nextRemote = 0;
         findingSince = SystemClock.elapsedRealtime();
+        remoteStatus = remote.configured() ? "Waiting to connect" : "Not configured";
         nsdStatus = dnsStatus = "Not started";
         apiStatus = "Not checked";
-        listener.connection(network == null ? "Connect to your home Wi-Fi" : "Finding your Pi…",
+        listener.connection(network == null ? (remoteAvailable() ? "Connecting remotely…" : "Connect to your home Wi-Fi") : "Finding your Pi…",
                             false, false, false);
         if (network != null) startDiscovery();
     }
@@ -336,22 +418,33 @@ final class AcClient {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!running) return;
-            if (wifi != null && !busy) {
+            if ((wifi != null || remoteAvailable()) && !busy) {
                 if (!endpoint.isEmpty() && !token().isEmpty()) poll();
                 else if (endpoint.isEmpty()) {
                     long now = SystemClock.elapsedRealtime();
                     if (now - findingSince >= 15000) {
-                        String message = vpnActive() && !apiStatus.equals("Not checked")
+                        String message = remote.configured() ? "Searching · " + remoteStatus
+                            : vpnActive() && !apiStatus.equals("Not checked")
                             ? "Pi found · Check VPN local-network access"
                             : "Pi not found yet · Check the same home Wi-Fi";
                         listener.connection(message, false, false, false);
                     }
-                    if (now >= nextDiscovery) { stopDiscovery(); startDiscovery(); }
-                    if (!lookingUp && now >= nextFallback) {
+                    if (wifi != null && now >= nextDiscovery) { stopDiscovery(); startDiscovery(); }
+                    if (wifi != null && !lookingUp && now >= nextFallback) {
                         nextFallback = now + 8000;
                         fallback(generation);
                     }
+                    // Give home discovery a short head start. Off Wi-Fi, use the
+                    // configured origin immediately through Android's system route.
+                    if (remoteAvailable() && now >= nextRemote && (wifi == null || now - findingSince >= 2500)) {
+                        nextRemote = now + 10000;
+                        probe(remote.base, generation);
+                    }
                 }
+            } else if (!busy && wifi == null && remote.configured()) {
+                listener.connection(pairedInstance().isEmpty() ? "Pair on home Wi-Fi before using remote access"
+                    : remote.needsVpn && !vpnActive() ? "Turn on Tailscale to connect remotely"
+                    : "Waiting for an Internet connection", false, false, false);
             }
             main.postDelayed(this, 2000);
         }
@@ -455,12 +548,17 @@ final class AcClient {
         final Network network = wifi;
         final String expected = pairedInstance();
         final boolean preferSystem = vpnActive();
+        final boolean isRemote = remote.matches(candidate);
         io.execute(() -> {
             if (!current(session)) return;
             RouteProbe.Result<JSONObject> selected = null;
             String status = "Different Pi or unexpected response";
             try {
-                selected = RouteProbe.discover(preferSystem,
+                if (isRemote) {
+                    if (!remoteAvailable() || expected.isEmpty()) throw new java.util.concurrent.CancellationException();
+                    JSONObject info = request(null, candidate, "/v1/info", null, "");
+                    if (matches(info, expected)) selected = new RouteProbe.Result<>(info, true);
+                } else selected = RouteProbe.discover(preferSystem,
                     normal -> {
                         if (!current(session)) throw new java.util.concurrent.CancellationException();
                         return request(normal ? null : network, candidate, "/v1/info", null, "");
@@ -474,6 +572,7 @@ final class AcClient {
                 if (!current(session)) return;
                 probing = false;
                 apiStatus = resultStatus;
+                if (isRemote) remoteStatus = result != null ? "Pi verified" : resultStatus;
                 if (result != null && endpoint.isEmpty()) accept(candidate, result.value, result.systemRoute);
                 else probeNext(session);
             });
@@ -497,6 +596,7 @@ final class AcClient {
     }
 
     private static String probeFailure(Exception error) {
+        if (error instanceof RemoteFailure) return error.getMessage();
         String result = error.getClass().getSimpleName();
         // This is solely the public /v1/info probe, with no token, body or code.
         if (error instanceof java.net.SocketException && error.getMessage() != null) {
@@ -511,8 +611,11 @@ final class AcClient {
             .append("\nService discovery: ").append(nsdStatus)
             .append("\nRouter lookup: ").append(dnsStatus)
             .append("\nPi connection: ").append(apiStatus)
+            .append("\nRemote address: ").append(remote.configured() ? remote.base : "Not configured")
+            .append("\nRemote connection: ").append(remoteStatus)
             .append("\nVPN active for this app: ").append(vpnActive() ? "Yes" : "No")
             .append("\nConnection route: ").append(endpoint.isEmpty() ? "Not selected"
+                : remote.matches(endpoint) ? "Remote · Android system routing"
                 : systemRoute ? "Android system routing" : "Direct Wi-Fi");
         LinkProperties properties = wifi == null ? null : connectivity.getLinkProperties(wifi);
         if (properties != null) {
@@ -565,17 +668,18 @@ final class AcClient {
                     connected = true;
                     rememberState(state);
                     rememberEnergy(value.optJSONObject("energy"));
-                    listener.connection("Connected to your Pi", true, false, false);
+                    listener.connection(remote.matches(base) ? "Connected remotely to your Pi" : "Connected to your Pi", true, false, false);
+                    if (SystemClock.elapsedRealtime() >= nextStats) refreshStats();
                 }
             });
         });
     }
 
     private void disconnect() {
-        connected = false;
-        endpoint = "";
-        nextFallback = nextDiscovery = 0;
-        findingSince = SystemClock.elapsedRealtime();
+        // Expire all queued work, including commands, before selecting a new route.
+        Network previous = wifi;
+        selectNetwork(null);
+        if (previous != null) selectNetwork(previous);
         listener.connection("Reconnecting to your Pi…", false, false, false);
     }
 
@@ -614,7 +718,7 @@ final class AcClient {
                 if (error != null) {
                     listener.connection("Pi found · Pair this phone", false, true, false);
                     listener.error(error instanceof ApiFailure ? error.getMessage() : "Couldn't pair. Check your Wi-Fi and try again.");
-                } else poll();
+                } else { loadStatsBackup(); poll(); }
             });
         });
     }
@@ -665,15 +769,15 @@ final class AcClient {
 
     void saveEnergy(JSONObject config) { energyRequest("/v1/energy/config", config, "Saving price automation…"); }
 
-    void pauseEnergy(int hours) {
+    void pauseEnergy(boolean paused) {
         try {
-            energyRequest("/v1/energy/pause", new JSONObject().put("hours", hours),
-                          hours == 0 ? "Resuming price automation…" : "Pausing price automation…");
+            energyRequest("/v1/energy/pause", new JSONObject().put("paused", paused),
+                          paused ? "Pausing until you resume…" : "Resuming price automation…");
         } catch (Exception error) { listener.error("Couldn't prepare the request."); }
     }
 
     private void energyRequest(String path, JSONObject body, String message) {
-        if (busy || !running || !connected || wifi == null || endpoint.isEmpty() || token().isEmpty()) return;
+        if (busy || !running || !connected || endpoint.isEmpty() || token().isEmpty()) return;
         busy = true;
         final int session = generation;
         final Network network = systemRoute ? null : wifi;
@@ -710,21 +814,159 @@ final class AcClient {
         });
     }
 
+    private void loadStatsBackup() {
+        try {
+            String id = pairedInstance();
+            statsBackup = id.isEmpty() ? null : new StatsBackup(context.getFilesDir(), id);
+            listener.stats(statsBackup == null ? new JSONObject() : statsBackup.summary());
+            if (statsBackup != null) listener.backup(statsBackup.status(false, "Saved phone copy · checking for new source data"));
+        } catch (Exception error) { listener.backup(new JSONObject()); }
+    }
+
+    void refreshStats() {
+        if (refreshingStats || busy || !running || !connected || token().isEmpty()) return;
+        refreshingStats = true; nextStats = SystemClock.elapsedRealtime() + 30000;
+        final int session = generation;
+        final Network network = systemRoute ? null : wifi;
+        final String base = endpoint, credential = token(), expected = pairedInstance();
+        io.execute(() -> {
+            if (!current(session)) return;
+            try {
+                JSONObject value = request(network, base, "/v1/stats", null, credential);
+                if (!current(session)) return;
+                StatsBackup saved = null;
+                try {
+                    if (statsBackup == null) statsBackup = new StatsBackup(context.getFilesDir(), expected);
+                    statsBackup.remember(value); saved = statsBackup;
+                } catch (Exception ignored) { /* Phone storage must not hide a fresh Pi response. */ }
+                final StatsBackup backup = saved;
+                main.post(() -> {
+                    if (!current(session)) return;
+                    refreshingStats = false;
+                    nextStats = SystemClock.elapsedRealtime() + (value.optBoolean("preparing") ? 2000 : 30000);
+                    listener.stats(value);
+                    listener.statsSync(true, "");
+                    if (backup == null) {
+                        listener.backup(new JSONObject());
+                    } else if (!backingUp) {
+                        backingUp = true;
+                        listener.backup(backup.status(false, "Backing up original source data…"));
+                        fetchBackupPage(session, network, base, credential, backup);
+                    }
+                });
+            } catch (Exception error) {
+                main.post(() -> { if (current(session)) {
+                    refreshingStats = false;
+                    nextStats = SystemClock.elapsedRealtime() + 5000;
+                    listener.statsSync(false, "Couldn’t refresh estimates · retrying automatically");
+                    listener.backup(statsBackup == null ? new JSONObject() : statsBackup.status(false,
+                        "Backup paused · " + (error instanceof ApiFailure ? error.getMessage() : "will retry while connected")));
+                }});
+            }
+        });
+    }
+
+    private void fetchBackupPage(int session, Network network, String base, String credential, StatsBackup backup) {
+        if (!current(session)) return;
+        // Release the executor after each bounded page so controls can proceed.
+        if (busy) { main.postDelayed(() -> fetchBackupPage(session, network, base, credential, backup), 500); return; }
+        io.execute(() -> {
+            if (!current(session)) return;
+            try {
+                JSONObject page = request(network, base, "/v1/stats/export?after_id=" + backup.cursor() + "&limit=50", null, credential);
+                if (!current(session)) return;
+                backup.append(page);
+                boolean more = page.optBoolean("has_more");
+                main.post(() -> {
+                    if (!current(session)) return;
+                    listener.backup(backup.status(!more, more ? "Backing up original source data…" : "Source data backed up on this phone"));
+                    if (more) main.postDelayed(() -> fetchBackupPage(session, network, base, credential, backup), 100);
+                    else backingUp = false;
+                });
+            } catch (Exception error) {
+                main.post(() -> { if (current(session)) {
+                    backingUp = false;
+                    listener.backup(backup.status(false, "Source backup paused · retries while connected"));
+                }});
+            }
+        });
+    }
+
+    void saveStats(JSONObject config) {
+        if (busy || !running || !connected || token().isEmpty()) return;
+        busy = true;
+        final int session = generation;
+        final Network network = systemRoute ? null : wifi;
+        final String base = endpoint, credential = token();
+        listener.connection("Saving estimate model…", true, false, true);
+        io.execute(() -> {
+            if (!current(session)) return;
+            JSONObject result = null; Exception failure = null;
+            try { result = request(network, base, "/v1/stats/config", config, credential); }
+            catch (Exception error) { failure = error; }
+            final JSONObject value = result; final Exception error = failure;
+            main.post(() -> {
+                if (!current(session)) return;
+                busy = false;
+                if (error == null && value != null && value.optJSONObject("config") != null) {
+                    listener.stats(value); listener.statsSaved();
+                    listener.connection("Connected to your Pi", true, false, false);
+                    nextStats = 0; refreshStats();
+                } else if (error instanceof ApiFailure) {
+                    if (((ApiFailure)error).status == 401) {
+                        preferences.edit().remove("token").apply(); connected = false;
+                        listener.connection("Pair this phone again", false, true, false);
+                    } else listener.connection("Connected to your Pi", true, false, false);
+                    listener.error(error.getMessage());
+                } else {
+                    disconnect();
+                    listener.error("Connection lost while saving. Check the model before trying again.");
+                }
+            });
+        });
+    }
+
+    void exportStats(android.net.Uri destination) {
+        // Android may recreate the activity while its document picker is open.
+        if (statsBackup == null) loadStatsBackup();
+        final StatsBackup backup = statsBackup;
+        if (backup == null) { listener.error("Connect once to back up stats first."); return; }
+        exports.execute(() -> {
+            try {
+                OutputStream output = context.getContentResolver().openOutputStream(destination, "w");
+                if (output == null) throw new java.io.IOException("Cannot open destination");
+                backup.export(output);
+                main.post(() -> listener.error("Stats backup exported."));
+            } catch (Exception error) { main.post(() -> listener.error("Couldn't export the backup. Choose another file and try again.")); }
+        });
+    }
+
     private static final class ApiFailure extends Exception {
         final int status;
         ApiFailure(int status, String message) { super(message); this.status = status; }
     }
 
-    private static JSONObject request(Network network, String base, String path,
+    private static final class RemoteFailure extends Exception {
+        RemoteFailure(String message) { super(message); }
+    }
+
+    private JSONObject request(Network network, String base, String path,
                                       JSONObject body, String token) throws Exception {
+        RemoteEndpoint settings = remote;
+        boolean isRemote = settings.matches(base);
+        if (isRemote && (!remoteAvailable() || network != null))
+            throw new RemoteFailure("Remote route unavailable");
         URL target = new URL(base + path);
-        HttpURLConnection connection = (HttpURLConnection) (network == null
-            ? target.openConnection(Proxy.NO_PROXY) : network.openConnection(target, Proxy.NO_PROXY));
+        HttpURLConnection connection = connector.open(network, target);
         connection.setInstanceFollowRedirects(false);
-        connection.setConnectTimeout(2500);
-        connection.setReadTimeout(body == null ? 3500 : 15000);
+        connection.setConnectTimeout(isRemote ? 5000 : 2500);
+        connection.setReadTimeout(body == null ? (isRemote ? 7000 : 3500) : 15000);
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept", "application/json");
+        if (isRemote && !settings.clientId.isEmpty()) {
+            connection.setRequestProperty("CF-Access-Client-Id", settings.clientId);
+            connection.setRequestProperty("CF-Access-Client-Secret", settings.clientSecret);
+        }
         if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
         String phase = "write";
         int expectedBytes = -1, receivedBytes = 0, responseStatus = -1;
@@ -739,6 +981,9 @@ final class AcClient {
             }
             phase = "headers";
             int status = connection.getResponseCode();
+            if (isRemote && (status == 401 || status == 403 || status >= 300 && status < 400))
+                throw new RemoteFailure("Remote access denied · Check access credentials; pairing kept");
+            if (status >= 300 && status < 400) throw new Exception("Unexpected redirect");
             responseStatus = status;
             expectedBytes = connection.getContentLength();
             phase = "read";
@@ -749,7 +994,9 @@ final class AcClient {
                 byte[] buffer = new byte[4096];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
-                    if (bytes.size() + count > 65536) throw new Exception("Response too large");
+                    int limit = path.startsWith("/v1/stats") ? 1048576
+                        : path.equals("/v1/state") || path.startsWith("/v1/energy") || path.equals("/v1/commands") ? 262144 : 65536;
+                    if (bytes.size() + count > limit) throw new Exception("Response too large");
                     bytes.write(buffer, 0, count);
                     receivedBytes += count;
                 }

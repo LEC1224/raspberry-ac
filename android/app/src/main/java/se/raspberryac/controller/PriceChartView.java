@@ -25,10 +25,7 @@ import java.util.TimeZone;
 /** Read-only, timestamp-based price chart. An amber bar is a plan, never appliance feedback. */
 final class PriceChartView extends View {
     interface OnIntervalSelected { void selected(JSONObject interval, int index); }
-    private static final int INK = Color.rgb(20, 43, 53);
-    private static final int TEAL = Color.rgb(8, 127, 121);
-    private static final int AMBER = Color.rgb(233, 162, 59);
-    private static final int MUTED = Color.rgb(94, 115, 123);
+    private static final int INK=Ui.INK, TEAL=Ui.GREEN, AMBER=0xffd99c40, MUTED=Ui.MUTED;
     private static final TimeZone STOCKHOLM = TimeZone.getTimeZone("Europe/Stockholm");
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<JSONObject> intervals = new ArrayList<>();
@@ -158,17 +155,19 @@ final class PriceChartView extends View {
 
         paint.setTextSize(sp(10));
         paint.setTextAlign(Paint.Align.RIGHT);
-        paint.setColor(MUTED);
-        canvas.drawText(String.format(Locale.getDefault(), "%.0f", maximum), plot.left - dp(7), y(maximum) + dp(3), paint);
-        canvas.drawText("0", plot.left - dp(7), zero + dp(3), paint);
-        if (minimum < 0) canvas.drawText(String.format(Locale.getDefault(), "%.0f", minimum), plot.left - dp(7), y(minimum) + dp(3), paint);
-        paint.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText("öre/kWh", 0, dp(12), paint);
-        paint.setColor(Color.rgb(220, 229, 230));
-        paint.setStrokeWidth(dp(1));
-        canvas.drawLine(plot.left, zero, plot.right, zero, paint);
-        canvas.drawLine(plot.left, plot.bottom, plot.right, plot.bottom, paint);
-
+        // Well-spaced ticks on a zero-aware domain; identical or negative prices
+        // still leave a usable scale and never print overlapping maximum/zero labels.
+        double raw=(upper-lower)/3, mag=Math.pow(10, Math.floor(Math.log10(raw)));
+        double step=raw/mag<=1?mag:raw/mag<=2?2*mag:raw/mag<=5?5*mag:10*mag;
+        for(double tick=Math.ceil(lower/step)*step;tick<=upper;tick+=step) {
+            float yy=y(tick);
+            paint.setColor(Ui.LINE);paint.setStrokeWidth(dp(1));
+            canvas.drawLine(plot.left,yy,plot.right,yy,paint);
+            paint.setColor(MUTED);
+            canvas.drawText(String.format(Locale.getDefault(),"%.0f",tick),plot.left-dp(5),yy+dp(3),paint);
+        }
+        paint.setTextAlign(Paint.Align.LEFT);paint.setColor(MUTED);
+        canvas.drawText("öre/kWh",0,dp(12),paint);
         double first = intervals.get(0).optDouble("start"), end = intervals.get(intervals.size() - 1).optDouble("end");
         double duration = end - first;
         for (int index = 0; index < intervals.size(); index++) {
@@ -180,7 +179,7 @@ final class PriceChartView extends View {
             float top = Math.min(zero, priceY), bottom = Math.max(zero, priceY);
             if (bottom - top < dp(2)) top = bottom - dp(2);
             paint.setColor(interval.optBoolean("off") ? AMBER : TEAL);
-            paint.setAlpha(index == selected ? 255 : 195);
+            paint.setAlpha(index == selected ? 255 : 215);
             canvas.drawRoundRect(left + gap, top, right - gap, bottom, dp(2), dp(2), paint);
             paint.setAlpha(255);
             if (index == selected) {

@@ -66,12 +66,12 @@ def main():
         start()
         wait_for(lambda n: has(n, "Connected to your Pi"))
         result["initial_lan_connected"] = True
-        click("System")
         click("Settings")
         click("Remote access")
         click("Load from Pi")
         click("Done")
         wait_for(lambda n: has(n, "Connected to your Pi"))
+        click("Settings"); click("System")
         click("Connection details")
         wait_for(lambda n: has(n, "Remote address: https://"))
         result["paired_lan_bootstrap_loaded"] = True
@@ -84,10 +84,11 @@ def main():
         wait_for(lambda n: has(n, "Remote · Android system routing"))
         result["remote_system_route_confirmed"] = True
         adb("shell", "input", "keyevent", "4")
+        click("Back"); click("Done")
         click("Stats")
         wait_for(lambda n: has(n, "Live Pi"))
         result["live_stats_loaded_remotely"] = True
-        click("Energy")
+        click("Back"); click("Energy")
         if args.screenshot:
             args.screenshot.parent.mkdir(parents=True, exist_ok=True)
             args.screenshot.write_bytes(adb("exec-out", "screencap", "-p"))
@@ -96,7 +97,7 @@ def main():
             adb("shell", "svc", "data", "disable")
             wait_for(lambda n: has(n, "Waiting for an Internet connection"))
             result["offline_status_correct"] = True
-            click("Remote")
+            click("Back"); click("Remote")
             wait_for(lambda n: any(x.get("text") == "Turn on" and x.get("enabled") == "false" for x in n))
             result["offline_controls_disabled"] = True
             adb("shell", "svc", "data", "enable")

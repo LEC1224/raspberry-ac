@@ -35,7 +35,7 @@ def main():
     def select_tab(title, nodes=None):
         """Support the tabbed dashboard while retaining older APK checks."""
         nodes = snapshot() if nodes is None else nodes
-        tab = next((node for node in nodes if node.get("text") == title
+        tab = next((node for node in nodes if title in (node.get("text"),node.get("content-desc"))
                     and node.get("enabled") == "true"), None)
         if tab is None:
             return nodes
@@ -68,6 +68,7 @@ def main():
             nodes = wait_for(connected)
             result["strict_private_dns_reconnected"] = nodes is not None
             if nodes:
+                if not any(n.get("text") == "System" for n in nodes): nodes = select_tab("Settings",nodes)
                 nodes = select_tab("System", nodes)
                 details = next((node for node in nodes if node.get("text") == "Connection details"), None)
                 if details is not None:

@@ -221,7 +221,7 @@ def main():
             adb("shell", "svc", "wifi", "enable")
             wait(lambda values: has(values, "Connected to your Pi"))
             result["reconnect_without_pairing"] = True
-        tap("Energy"); top()
+        tap_description("Back"); tap("Energy"); top()
         open_editor("Price automation")
         values = find("Outdoor weather")
         nodes("weather-settings")

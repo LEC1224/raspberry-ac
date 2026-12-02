@@ -1,7 +1,7 @@
 # Raspberry AC for Android
 
 The native Android app provides the price dashboard, Toshiba remote and Pi
-diagnostics over your home Wi-Fi. **Version 1.0.0 / version code 7** supports
+diagnostics over your home Wi-Fi. **Version 1.9.0 / version code 17** supports
 **Android 8.0+** and targets SDK 36. It needs no cloud account or paid service.
 
 For a new controller, follow [Getting started](../docs/getting-started.md),
@@ -40,6 +40,35 @@ result, and failed/disconnected writes are never queued for later replay. If a
 connection is lost during a control, verify what happened before sending again.
 
 ## Find your way around
+
+The home screen has three sections. Tap **Energy**, **Stats** or **Remote** to
+open the full panel. The gear opens Settings, including **System**. Energy shows
+the next 24 elapsed hours in Stockholm time. The labels show planned ON/OFF
+periods, their start times and durations within the visible window. Unpublished
+intervals have a grey background. Stats summarizes estimated net SEK for the
+selected model across all tracked time, alongside up to 30 daily estimates.
+Remote shows the last known target, the room reading and quick controls.
+
+### Hemma and Borta
+
+Tap or slide to a profile to send one combined power-on/settings command.
+Hemma defaults to Heat, NORMAL, 24 °C and fan 4. Borta defaults to Heat,
+ECO, 19 °C and fan 2. Open **Settings → Hemma / Borta** to edit each profile
+on this phone. Save stores the settings for the next switch. The highlighted
+profile is the last profile acknowledged by the Pi on this phone.
+
+For automatic Hemma, configure **Settings → Remote access** and enable the
+Kungälv switch in the profile editor. Allow precise location and notifications.
+The phone recognizes two recent GPS fixes at least five seconds apart within
+4 km of central Kungälv, heading within 45° of north at more than 60 km/h.
+The location service continues with the screen locked and shows an ongoing
+notification. Open the app again after restarting or force-stopping the phone
+app. GPS coordinates, speed and heading stay on the phone.
+
+A confirmed automatic change shows **Återställ till Borta** in the notification.
+Undo applies the configured Borta profile. The rule rearms after the phone
+travels beyond 5 km of the centre. If the remote connection is unavailable,
+the phone reports the unconfirmed attempt without queuing a command.
 
 | View | What it contains |
 | --- | --- |

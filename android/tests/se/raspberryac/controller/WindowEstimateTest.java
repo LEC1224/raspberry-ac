@@ -95,9 +95,24 @@ public final class WindowEstimateTest extends Instrumentation {
             check(response.getJSONArray("plans").getJSONObject(0).getJSONArray("windows").length() == 150, "Many-window response remains readable");
         }
     }
+    private void rollingForecast() throws Exception {
+        long start=15*60;
+        JSONObject current=new JSONObject().put("start",0).put("end",3600).put("off",false).put("price",-.2);
+        JSONObject off=new JSONObject().put("start",3600).put("end",7200).put("off",true).put("price",2);
+        JSONObject afterMidnight=new JSONObject().put("start",7200).put("end",8100).put("off",true).put("price",2);
+        JSONArray plans=new JSONArray().put(new JSONObject().put("intervals",new JSONArray().put(afterMidnight)))
+            .put(new JSONObject().put("intervals",new JSONArray().put(current).put(off)));
+        java.util.List<ScheduleStrip.Slot> slots=ScheduleStrip.slots(plans,start), runs=ScheduleStrip.runs(slots);
+        check(slots.get(0).price==-20 && slots.get(0).start==start,"Signed prices and clipped horizon start");
+        check(runs.size()==3 && "0h45m".equals(ScheduleStrip.duration(runs.get(0))),"Initial partial ON duration");
+        check("OFF".equals(runs.get(1).state) && "1h15m".equals(ScheduleStrip.duration(runs.get(1))),"Contiguous OFF across plans merges");
+        check("—".equals(runs.get(2).state) && runs.get(2).end==start+86400,"Missing prices retain timeline space");
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            rollingForecast();
             data = fixture();
             activity = startActivitySync(new Intent(getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(() -> {

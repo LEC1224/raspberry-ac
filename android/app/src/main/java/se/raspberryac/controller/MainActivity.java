@@ -34,10 +34,16 @@ import java.util.Map;
 public final class MainActivity extends Activity implements AcClient.Listener {
     private static final int INK = Ui.INK, MUTED = Ui.MUTED, TEAL = Ui.GREEN, PALE = 0xffeaf1e9;
     private static final int PAPER = Ui.PAPER, AMBER = 0xffffd192;
-    private static final String[] NAV_ICONS = {"energy","stats","remote","system"};
+    private static final int ENERGY=0, STATS=1, REMOTE=2, SYSTEM=3, HOME=4;
+    private View brandLogo, back;
+    private Button quickMinus, quickPlus, quickFan;
+    private TextView quickTarget, quickRoom, netSavings;
+    private android.widget.Switch schedule;
+    private ProfilePicker homeProfiles;
+    private ScheduleStrip forecast;
+    private SavingsStrip savings;
     private final List<Button> controls = new ArrayList<>();
     private final Map<String, Button> modes = new LinkedHashMap<>();
-    private final List<Button> tabs = new ArrayList<>();
     private AcClient client;
     private JSONObject state = new JSONObject(), energy = new JSONObject(), stats = new JSONObject(), backup = new JSONObject();
     private boolean connected, busy;
@@ -58,15 +64,15 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private SettingsPanel settingsPanel;
     private LinearLayout[] pages;
     private ScrollView scroll;
-    private int selectedPage;
-    private final int[] pageScroll = new int[4];
+    private int selectedPage = HOME;
+    private final int[] pageScroll = new int[5];
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         profiles = new PresenceProfiles(this);
         client = new AcClient(this, this);
         buildUi();
-        if (saved != null) showPage(saved.getInt("page", 0));
+        if (saved != null) showPage(saved.getInt("page", HOME));
     }
     @Override protected void onSaveInstanceState(Bundle saved) {
         saved.putInt("page", selectedPage);
@@ -230,6 +236,9 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         logo.setImageDrawable(Ui.icon(this,"brand",Ui.MINT,26)); logo.setBackground(background(Ui.PINE,12));
         logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         brand.addView(logo, new LinearLayout.LayoutParams(dp(40),dp(40)));
+        brandLogo = logo;
+        back = Ui.iconButton(this,"chevron","Back",v -> onBackPressed());
+        back.setRotation(180); brand.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout identity = column(); identity.setPadding(dp(10),0,dp(4),0);
         TextView title = text("Raspberry AC", 17, INK); title.setTypeface(null, Typeface.BOLD);
         identity.addView(title);
@@ -241,33 +250,19 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         connectionLine.addView(status); identity.addView(connectionLine);
         brand.addView(identity, new LinearLayout.LayoutParams(0,-2,1));
         settingsPanel = new SettingsPanel(this, this::energyDialog, this::comfortDialog, this::statsDialog,
-            () -> RemoteDialog.show(this, client), () -> new ProfileDialog(this, profiles, this::configureTracking));
+            () -> RemoteDialog.show(this, client), () -> new ProfileDialog(this, profiles, this::configureTracking), () -> { settingsPanel.dismiss(); showPage(SYSTEM); });
         ImageButton gear = Ui.iconButton(this,"settings","Settings",v -> { updateSettingsPanel(); settingsPanel.show(); });
         gear.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30116c52),background(Color.WHITE,24),null));
         brand.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));
         header.addView(brand); root.addView(header);
         pair = button("Pair with your Pi", view -> pairingDialog(), false);
         header.addView(pair, new LinearLayout.LayoutParams(-1, -2)); pair.setVisibility(View.GONE);
-        LinearLayout nav = new LinearLayout(this);
-        nav.setPadding(dp(6), dp(3), dp(6), dp(3)); nav.setBackgroundColor(Color.WHITE);
-        String[] names = {"Energy", "Stats", "Remote", "System"};
-        for (int i = 0; i < names.length; i++) {
-            final int page = i;
-            Button tab = button(names[i], view -> showPage(page), false);
-            tab.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-            tab.setTextSize(12); tab.setGravity(Gravity.CENTER); tab.setCompoundDrawablePadding(dp(3));
-            tab.setPadding(dp(2), dp(5), dp(2), dp(5));
-            tabs.add(tab); nav.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
-        }
         scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.setClipToPadding(false);
         scroll.setPadding(dp(16), dp(8), dp(16), dp(20));
         LinearLayout content = column(); scroll.addView(content);
-        pages = new LinearLayout[]{column(), column(), column(), column()};
+        pages = new LinearLayout[]{column(), column(), column(), column(), column()};
         for (LinearLayout page : pages) content.addView(page, new LinearLayout.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        View hairline = new View(this); hairline.setBackgroundColor(Ui.LINE); root.addView(hairline,new LinearLayout.LayoutParams(-1,dp(1)));
-        root.addView(nav);
-
         pageHeading(pages[0], "Energy overview");
         energyRoom = new RoomClimateView(this);
         dashboard = new EnergyDashboard(this, paused -> client.pauseEnergy(paused));
@@ -281,24 +276,108 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         });
         pages[1].addView(statsDashboard);
         buildRemote(pages[2]); buildSystem(pages[3]);
-        setContentView(root); showPage(0); updateEnabled(); updateEnergy();
+        buildHome(pages[HOME]);
+        setContentView(root); showPage(HOME); updateEnabled(); updateEnergy();
     }
 
     private void showPage(int page) {
-        if (page < 0 || page >= pages.length) page = 0;
+        if (page < 0 || page >= pages.length) page = HOME;
         pageScroll[selectedPage] = scroll.getScrollY(); selectedPage = page;
-        for (int i = 0; i < pages.length; i++) {
-            pages[i].setVisibility(i == page ? View.VISIBLE : View.GONE);
-            tabs.get(i).setSelected(i == page);
-            int tint = i == page ? Ui.GREEN : MUTED;
-            paintButton(tabs.get(i), i == page ? 0xffdeeee1 : Color.TRANSPARENT, tint);
-            tabs.get(i).setCompoundDrawables(null, Ui.icon(this,NAV_ICONS[i],tint,20), null, null);
-        }
+        for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == page ? View.VISIBLE : View.GONE);
+        back.setVisibility(page == HOME ? View.GONE : View.VISIBLE);
+        brandLogo.setVisibility(page == HOME ? View.VISIBLE : View.GONE);
+        if (page == HOME) updateHome();
         final int y = pageScroll[page]; scroll.post(() -> scroll.scrollTo(0, y));
         if (page == 1) statsDashboard.shown();
     }
     @Override public void onBackPressed() {
-        if (selectedPage != 0) showPage(0); else super.onBackPressed();
+        if (selectedPage == SYSTEM) { showPage(HOME); updateSettingsPanel(); settingsPanel.show(); }
+        else if (selectedPage != HOME) showPage(HOME);
+        else super.onBackPressed();
+    }
+
+    private LinearLayout homeCard(LinearLayout page,String title,String icon,int destination) {
+        LinearLayout card = card(page,false);
+        card.setPadding(dp(16),dp(4),dp(16),dp(12));
+        Button open = button(title,v -> showPage(destination),false);
+        open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        open.setTextSize(20); open.setTypeface(Typeface.create("sans-serif-medium",0));
+        open.setPadding(0,0,dp(2),0); open.setCompoundDrawablePadding(dp(9));
+        open.setCompoundDrawables(Ui.icon(this,icon,TEAL,21),null,Ui.icon(this,"chevron",MUTED,18),null);
+        paintButton(open,Color.TRANSPARENT,INK); card.addView(open);
+        return card;
+    }
+
+    private void buildHome(LinearLayout page) {
+        LinearLayout energyCard=homeCard(page,"Energy","energy",ENERGY);
+        schedule=new android.widget.Switch(this);
+        schedule.setText("Run price schedule"); schedule.setTextSize(15); schedule.setTextColor(INK);
+        schedule.setMinimumHeight(dp(48)); energyCard.addView(schedule);
+        schedule.setOnClickListener(v -> {
+            if (!schedule.isEnabled()) { updateHome(); return; }
+            boolean requested=schedule.isChecked();
+            updateHome(); // Wait for Pi confirmation before displaying the new state.
+            client.pauseEnergy(!requested);
+        });
+        forecast=new ScheduleStrip(this); energyCard.addView(forecast); gap(page,10);
+
+        LinearLayout statsCard=homeCard(page,"Stats","stats",STATS);
+        LinearLayout summary=new LinearLayout(this); summary.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout figure=column();
+        TextView caption=text("NET SAVINGS",10,MUTED); caption.setLetterSpacing(.1f); figure.addView(caption);
+        netSavings=text("— SEK",23,INK); netSavings.setTypeface(Typeface.create("sans-serif-medium",0));
+        figure.addView(netSavings); summary.addView(figure,new LinearLayout.LayoutParams(0,-2,1.1f));
+        savings=new SavingsStrip(this);
+        summary.addView(savings,new LinearLayout.LayoutParams(0,dp(43),1));
+        statsCard.addView(summary); gap(page,10);
+
+        LinearLayout remote=homeCard(page,"Remote","remote",REMOTE);
+        LinearLayout temp=new LinearLayout(this); temp.setGravity(Gravity.CENTER_VERTICAL);
+        quickMinus=button("−",v -> client.send("temperature",state.optInt("temp")-1),true);
+        quickPlus=button("+",v -> client.send("temperature",state.optInt("temp")+1),true);
+        quickMinus.setContentDescription("Decrease temperature"); quickPlus.setContentDescription("Increase temperature");
+        quickMinus.setTextSize(23); quickPlus.setTextSize(23);
+        temp.addView(quickMinus,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        LinearLayout readings=column(); readings.setGravity(Gravity.CENTER);
+        quickTarget=text("— °C",26,INK); quickTarget.setTypeface(Typeface.create("sans-serif-medium",0));
+        quickRoom=text("Room —",12,MUTED); quickTarget.setGravity(Gravity.CENTER); quickRoom.setGravity(Gravity.CENTER);
+        readings.addView(quickTarget); readings.addView(quickRoom);
+        temp.addView(readings,new LinearLayout.LayoutParams(0,-2,1));
+        temp.addView(quickPlus,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        remote.addView(temp); gap(remote,8);
+        quickFan=button("Fan —",v -> fanDialog(),true); row(remote,quickFan); gap(remote,8);
+        homeProfiles=new ProfilePicker(this,client::profile); remote.addView(homeProfiles);
+    }
+
+    private void updateHome() {
+        if(homeProfiles==null) return;
+        boolean known=state.has("temp"), ready=connected && !busy && known;
+        int target=state.optInt("temp");
+        quickTarget.setText(known ? target+" °C" : "— °C");
+        quickMinus.setEnabled(ready && target>17); quickPlus.setEnabled(ready && target<30);
+        quickFan.setText("Fan  " + capitalize(state.optString("fan","—"))+"  ▾");
+        quickFan.setEnabled(ready && !"dry".equals(state.optString("mode")));
+        homeProfiles.bind(profiles.prefs.getString(PresenceProfiles.SELECTED,""),ready);
+        JSONObject room=energy.optJSONObject("room");
+        double degrees=room==null ? Double.NaN : room.optDouble("temperature_c");
+        boolean fresh=Double.isFinite(degrees) && connected && room.optBoolean("fresh");
+        quickRoom.setText(!Double.isFinite(degrees) ? "Room —" : String.format(Locale.getDefault(),
+            fresh ? "Room %.1f °C" : "Last room %.1f °C",degrees));
+
+        JSONObject config=energy.optJSONObject("config"), status=energy.optJSONObject("status");
+        long now=System.currentTimeMillis()/1000;
+        boolean enabled=config!=null && config.optBoolean("enabled");
+        boolean reported=status!=null && (status.has("paused") || status.has("paused_until"));
+        schedule.setChecked(enabled && reported && !status.optBoolean("paused") && status.optDouble("paused_until",0)<=now);
+        schedule.setEnabled(connected && !busy && enabled && reported);
+        forecast.update(energy,now);
+        boolean simple=getSharedPreferences("savings-view",MODE_PRIVATE).getBoolean("simple",true);
+        JSONObject data=simple ? stats.optJSONObject("simple") : stats;
+        JSONObject total=data==null ? null : data.optJSONObject("summary");
+        double net=total==null ? Double.NaN : total.optDouble("net_sek");
+        netSavings.setText(Double.isFinite(net)?String.format(Locale.getDefault(),"%+.2f SEK",net):"— SEK");
+        netSavings.setContentDescription("Estimated net savings, all tracked time, "+netSavings.getText());
+        savings.update(data==null?null:data.optJSONArray("daily"));
     }
 
     private void buildRemote(LinearLayout content) {
@@ -437,6 +516,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         if (remoteRoom != null) remoteRoom.update(energy, state, connected, busy);
         if (statsDashboard != null) statsDashboard.update(stats, backup, connected, busy);
         if (statsDialog != null) statsDialog.setAvailable(connected && !busy);
+        updateHome();
     }
     @Override public void connection(String message, boolean connected, boolean canPair, boolean busy) {
         this.connected = connected; this.busy = busy;
@@ -492,6 +572,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     }
     @Override public void stats(JSONObject value) {
         stats = value;
+        updateHome();
         updateSettingsPanel();
         if (statsDashboard != null) statsDashboard.update(stats, backup, connected, busy);
     }

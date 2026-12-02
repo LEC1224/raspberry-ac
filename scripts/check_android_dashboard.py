@@ -99,6 +99,7 @@ def main():
         raise RuntimeError("Expected dashboard data was not reachable by scrolling")
 
     def open_app():
+        adb("shell", "am", "force-stop", "se.raspberryac.controller")
         adb("shell", "am", "start", "-n", "se.raspberryac.controller/.MainActivity")
         return wait_for(lambda nodes: has_text(nodes, "Connected"))
 
@@ -107,19 +108,24 @@ def main():
         result.update(json.loads((args.output / "report.json").read_text(encoding="utf-8")))
 
     def inspect(suffix):
-        open_app()
+        home = open_app()
+        snapshot("overview"+suffix)
+        result["overview_schedule"+suffix] = has_text(home,"Run price schedule")
+        result["overview_forecast"+suffix] = any("next 24 hours" in n.get("content-desc","") for n in home)
         for tab, heading, key in (("Energy", "Energy overview", "energy"),
                                   ("Stats", "Savings estimates", "stats"),
                                   ("Remote", "Climate remote", "remote"),
                                   ("System", "System & data", "system")):
-            tap_label(tab)
+            if tab == "System":
+                tap_label("Settings")
+            nodes = scroll_to(lambda items: any(tab in (n.get("text"), n.get("content-desc")) for n in items))
+            tap_label(tab, nodes)
             scroll_top()
             nodes = snapshot(key + suffix)
             if not has_text(nodes,heading):
                 raise RuntimeError("Expected tab: " + heading)
             result[key + suffix + "_heading"] = True
-            result[key + suffix + "_tabs"] = all(has_text(nodes, name)
-                                                    for name in ("Energy", "Stats", "Remote", "System"))
+            result[key + suffix + "_back"] = any(n.get("content-desc") == "Back" for n in nodes)
             result[key + suffix + "_settings"] = any(n.get("content-desc") == "Settings" for n in nodes)
             if tab == "Remote":
                 result["setpoint" + suffix + "_accessible"] = any(
@@ -130,17 +136,19 @@ def main():
                 simple = snapshot("stats-simple")
                 result["simple_estimate"] = has_text(simple, "Rough estimate")
                 if advanced: tap_label("Advanced", simple)
+            if tab != "System": tap_label("Back")
         tap_label("Connection details")
         details = snapshot("connection-details" + suffix)
         result["connection_details" + suffix] = has_text(details, "Connection route:")
         adb("shell", "input", "keyevent", "4")
-        tap_label("Energy")
-        tap_label("Settings")
+        tap_label("Back")
         hub = snapshot("settings" + suffix)
-        for row in ("Price automation", "Room comfort", "Savings model", "Remote access"):
+        for row in ("Price automation", "Room comfort", "Savings model", "Remote access", "Hemma / Borta", "System"):
+            hub=scroll_to(lambda items: any(row in (n.get("content-desc"), n.get("text")) for n in items))
             result[row.lower().replace(" ", "_") + suffix + "_settings_entry"] = any(
                 row in (n.get("content-desc"), n.get("text")) for n in hub)
-        tap_label("Price automation", hub)
+        scroll_top()
+        tap_label("Price automation")
         form = snapshot("schedule-settings" + suffix)
         result["price_form" + suffix] = has_text(form, "Enable automatic price control")
         tap_label("Cancel")

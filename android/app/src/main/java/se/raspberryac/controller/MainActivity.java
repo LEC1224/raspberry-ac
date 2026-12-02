@@ -316,11 +316,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         open.setLetterSpacing(-.025f); open.setPadding(0,0,dp(8),0); open.setCompoundDrawablePadding(dp(7));
         open.setCompoundDrawables(Ui.icon(this,icon,accent,20),null,Ui.icon(this,"chevron",accent,14),null);
         paintButton(open,Color.TRANSPARENT,color);
-        if(accessory==null) head.addView(open,new LinearLayout.LayoutParams(0,-2,1));
-        else {
-            open.setMinWidth(0); head.addView(open);
-            head.addView(new android.widget.Space(this),new LinearLayout.LayoutParams(0,1,1));
-        }
+        head.addView(open,new LinearLayout.LayoutParams(0,-2,1));
         if(accessory!=null) {
             boolean stack=destination==ENERGY && (getResources().getConfiguration().screenWidthDp<360
                 || getResources().getConfiguration().fontScale>1.15f);

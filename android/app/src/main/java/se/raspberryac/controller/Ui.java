@@ -74,6 +74,10 @@ final class Ui {
                     path.close(); c.drawPath(path,p); c.drawCircle(12,12,3.1f,p); break;
                 case "info":
                     c.drawCircle(12,12,8.6f,p); line(c,12,11,12,16); p.setStyle(Paint.Style.FILL); c.drawCircle(12,8,1.1f,p); break;
+                case "home":
+                    line(c,2,11,12,3,22,11); line(c,5,9,5,21,10,21,10,15,14,15,14,21,19,21,19,9); break;
+                case "away":
+                    line(c,10,4,4,4,4,20,10,20); line(c,9,12,21,12); line(c,16,7,21,12,16,17); break;
                 case "chevron": line(c,9,6,15,12,9,18); break;
                 case "network": c.drawArc(0,3,24,25,220,100,false,p); c.drawArc(4,8,20,24,220,100,false,p);
                     c.drawArc(8,13,16,21,220,100,false,p); p.setStyle(Paint.Style.FILL); c.drawCircle(12,18,1.4f,p); break;

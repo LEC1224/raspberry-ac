@@ -73,11 +73,10 @@ final class ScheduleStrip extends View {
 
     private List<Slot> bars=new ArrayList<>(), segments=new ArrayList<>();
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final List<Float> labelX=new ArrayList<>();
-    private final List<Integer> lanes=new ArrayList<>();
+    private final android.graphics.Path curve=new android.graphics.Path();
     private JSONObject lastEnergy;
     private long start;
-    private int laneCount;
+    private int columns;
     private double lower,upper;
     ScheduleStrip(Context context) { super(context); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES); }
 
@@ -103,63 +102,90 @@ final class ScheduleStrip extends View {
     }
     private float dp(float n) { return getResources().getDisplayMetrics().density*n; }
     private float sp(float n) { return getResources().getDisplayMetrics().scaledDensity*n; }
-    private float x(long time,int width) { return dp(1)+(width-dp(2))*(time-start)/DAY; }
-    private String label(Slot s) { return clock(s.start)+" "+(s.state.equals("—")?"· —":s.state); }
-    private void measureLabels(int width) {
-        labelX.clear(); lanes.clear();
-        List<Float> ends=new ArrayList<>();
-        paint.setTypeface(Typeface.DEFAULT_BOLD); paint.setTextSize(sp(11));
-        for(Slot s:segments) {
-            float w=Math.max(paint.measureText(label(s)),paint.measureText(duration(s)))+dp(3);
-            float left=Math.max(0,Math.min(x(s.start,width),width-w));
-            int lane=0;
-            while(lane<ends.size() && left<ends.get(lane)+dp(5)) lane++;
-            if(lane==ends.size()) ends.add(left+w); else ends.set(lane,left+w);
-            labelX.add(left); lanes.add(lane);
-        }
-        laneCount=ends.size();
+    private float x(long time,int width) {
+        float left=dp(3), right=width-dp(3);
+        return left+(right-left)*(time-start)/DAY;
     }
+    private int columns(int width) {
+        // Leave enough room for both signed UTC offsets in the repeated autumn hour.
+        paint.setTypeface(Typeface.DEFAULT_BOLD); paint.setTextSize(sp(13));
+        float label=paint.measureText("00:00");
+        for (Slot s:segments) label=Math.max(label,paint.measureText(clock(s.start)));
+        paint.setTypeface(Typeface.DEFAULT); paint.setTextSize(sp(10));
+        float cell=Math.max(label,paint.measureText("OFF · 23h59m"))+dp(13);
+        return Math.max(1,Math.min(4,(int)(width/Math.max(dp(78),cell))));
+    }
+    private float plotTop() { return sp(14)+dp(12); }
+    private float plotBottom() { return plotTop()+dp(68); }
+    private float eventsTop() { return plotBottom()+sp(14)+dp(12); }
+    private float eventHeight() { return sp(28)+dp(10); }
+
     @Override protected void onMeasure(int ws,int hs) {
-        int w=MeasureSpec.getSize(ws); measureLabels(w);
-        setMeasuredDimension(w,(int)Math.ceil(dp(73)+sp(17)+laneCount*sp(31)));
+        int width=MeasureSpec.getSize(ws); columns=columns(width);
+        int rows=(segments.size()+columns-1)/columns;
+        setMeasuredDimension(width,(int)Math.ceil(eventsTop()+rows*eventHeight()));
+    }
+
+    private float y(double price) {
+        return plotBottom()-(float)((price-lower)/(upper-lower))*(plotBottom()-plotTop()-dp(4));
     }
     @Override protected void onDraw(Canvas c) {
-        int w=getWidth(); float top=sp(17), bottom=top+dp(55);
-        float zero=y(0,top,bottom);
-        paint.setTypeface(Typeface.DEFAULT); paint.setTextSize(sp(11)); paint.setColor(Ui.MUTED);
-        String caption = "24 h plan";
-        if (!bars.isEmpty() && !(bars.size()==1 && !Double.isFinite(bars.get(0).price)))
-            caption+=String.format(Locale.getDefault(),"  ·  %.0f to %.0f öre/kWh",lower,upper);
-        c.drawText(caption,0,sp(12),paint);
-        String end=clock(start+DAY); c.drawText(end,w-paint.measureText(end),sp(12),paint);
-        paint.setColor(Ui.LINE); c.drawLine(0,zero,w,zero,paint);
+        int w=getWidth();
+        paint.setTypeface(Typeface.DEFAULT); paint.setStyle(Paint.Style.FILL); paint.setTextSize(sp(11));
+        paint.setColor(Ui.MUTED);
+        c.drawText("Next 24 hours",0,sp(12),paint);
+        boolean hasPrices=!bars.isEmpty() && !(bars.size()==1 && !Double.isFinite(bars.get(0).price));
+        if(hasPrices) {
+            String scale=String.format(Locale.getDefault(),"%.0f–%.0f öre/kWh",lower,upper);
+            c.drawText(scale,w-paint.measureText(scale),sp(12),paint);
+        }
+
+        for(Slot s:segments) {
+            float left=x(s.start,w),right=x(s.end,w);
+            paint.setColor(s.state.equals("OFF")?0xfffff2dc:s.state.equals("ON")?0xfff0f7f0:0xfff0f1ee);
+            c.drawRect(left,plotTop(),right,plotBottom(),paint);
+        }
+        paint.setColor(0xffcbd9ce); paint.setStrokeWidth(dp(.7f));
+        c.drawLine(x(start,w),y(0),x(start+DAY,w),y(0),paint);
+        double previous=Double.NaN;
         for(Slot s:bars) {
-            float left=x(s.start,w), right=x(s.end,w);
-            if(!Double.isFinite(s.price)) {
-                paint.setColor(0xffeff2ef); c.drawRect(left,top,right,bottom,paint);
-                continue;
-            }
-            float bar=y(s.price,top,bottom);
-            paint.setColor(s.state.equals("OFF")?0xffdda64d:0xff69aa8a);
-            c.drawRect(left,Math.min(zero,bar),Math.max(left+1,right-dp(.5f)),Math.max(zero,bar)+1,paint);
+            if(!Double.isFinite(s.price)) { previous=Double.NaN; continue; }
+            float left=x(s.start,w),right=x(s.end,w), level=y(s.price);
+            boolean off=s.state.equals("OFF");
+            paint.setStyle(Paint.Style.FILL); paint.setColor(off?0x38d79732:0x38559d75);
+            c.drawRect(left,Math.min(y(0),level),right,Math.max(y(0),level),paint);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1.7f)); paint.setColor(off?OFF:ON);
+            curve.reset(); curve.moveTo(left,Double.isFinite(previous)?y(previous):level);
+            curve.lineTo(left,level); curve.lineTo(right,level); c.drawPath(curve,paint);
+            previous=s.price;
         }
-        if(bars.size()==1 && !Double.isFinite(bars.get(0).price)) {
-            paint.setColor(Ui.MUTED); c.drawText("Waiting for published prices",dp(6),top+dp(30),paint);
+        paint.setStyle(Paint.Style.FILL);
+        for(Slot s:segments) {
+            int color=s.state.equals("ON")?ON:s.state.equals("OFF")?OFF:Ui.MUTED;
+            float left=x(s.start,w);
+            paint.setColor(color); c.drawRect(left-dp(.6f),plotTop(),left+dp(.6f),plotTop()+dp(7),paint);
+            c.drawCircle(left,plotTop(),dp(2.5f),paint);
         }
-        if(lanes.size()!=segments.size()) measureLabels(w);
+        paint.setColor(Ui.MUTED); paint.setTextSize(sp(10));
+        for(int i=0;i<3;i++) {
+            long t=start+DAY*i/2; String time=clock(t);
+            float left=Math.max(0,Math.min(w-paint.measureText(time),x(t,w)-paint.measureText(time)/2));
+            c.drawText(time,left,plotBottom()+sp(12),paint);
+        }
+        if(!hasPrices) {
+            paint.setTextSize(sp(13)); c.drawText("Waiting for published prices",dp(8),plotBottom()-dp(25),paint);
+        }
+        float cell=(float)w/Math.max(1,columns);
         for(int i=0;i<segments.size();i++) {
             Slot s=segments.get(i);
-            float at=x(s.start,w), left=labelX.get(i);
-            float baseline=bottom+dp(6)+sp(12)+lanes.get(i)*sp(31);
-            paint.setColor(Ui.MUTED); c.drawLine(at,top,at,bottom+dp(3),paint);
-            paint.setTypeface(Typeface.DEFAULT_BOLD); paint.setTextSize(sp(11));
-            paint.setColor(s.state.equals("OFF")?OFF:s.state.equals("ON")?ON:Ui.MUTED);
-            c.drawText(label(s),left,baseline,paint);
-            paint.setTypeface(Typeface.DEFAULT); paint.setColor(Ui.MUTED);
-            c.drawText(duration(s),left,baseline+sp(14),paint);
+            float left=(i%columns)*cell+dp(1), top=eventsTop()+(i/columns)*eventHeight();
+            int color=s.state.equals("ON")?ON:s.state.equals("OFF")?OFF:Ui.MUTED;
+            paint.setColor(color); c.drawRoundRect(left,top+dp(2),left+dp(2.5f),top+sp(27),dp(2),dp(2),paint);
+            left+=dp(8);
+            paint.setTypeface(Typeface.DEFAULT_BOLD); paint.setTextSize(sp(13)); paint.setColor(Ui.INK);
+            c.drawText(clock(s.start),left,top+sp(12),paint);
+            paint.setTypeface(Typeface.DEFAULT); paint.setTextSize(sp(10)); paint.setColor(color);
+            c.drawText(s.state+" · "+duration(s),left,top+sp(26),paint);
         }
-    }
-    private float y(double price,float top,float bottom) {
-        return bottom-(float)((price-lower)/(upper-lower))*(bottom-top);
     }
 }

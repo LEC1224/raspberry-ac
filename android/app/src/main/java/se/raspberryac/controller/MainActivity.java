@@ -296,23 +296,41 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         else super.onBackPressed();
     }
 
-    private LinearLayout homeCard(LinearLayout page,String title,String icon,int destination) {
-        LinearLayout card = card(page,false);
-        card.setPadding(dp(16),dp(4),dp(16),dp(12));
-        Button open = button(title,v -> showPage(destination),false);
+    private LinearLayout homeCard(LinearLayout page,String title,String icon,int destination,View accessory) {
+        boolean dark=destination==REMOTE;
+        LinearLayout card=card(page,dark);
+        int color=dark?Color.WHITE:INK, accent=dark?Ui.MINT:TEAL;
+        GradientDrawable surface=background(dark?0xff163d36:destination==STATS?0xffe6f0e7:Color.WHITE,22);
+        surface.setStroke(dp(1),dark?0xff244d42:destination==STATS?0xffd5e5d7:0xffe2e8e1);
+        card.setBackground(surface); card.setPadding(dp(16),dp(9),dp(16),dp(15));
+        LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL); card.addView(head);
+        Button open=button(title,v -> showPage(destination),false);
         open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         open.setTextSize(20); open.setTypeface(Typeface.create("sans-serif-medium",0));
-        open.setPadding(0,0,dp(2),0); open.setCompoundDrawablePadding(dp(9));
-        open.setCompoundDrawables(Ui.icon(this,icon,TEAL,21),null,Ui.icon(this,"chevron",MUTED,18),null);
-        paintButton(open,Color.TRANSPARENT,INK); card.addView(open);
+        open.setLetterSpacing(-.025f); open.setPadding(0,0,dp(8),0); open.setCompoundDrawablePadding(dp(7));
+        open.setCompoundDrawables(Ui.icon(this,icon,accent,20),null,Ui.icon(this,"chevron",accent,14),null);
+        paintButton(open,Color.TRANSPARENT,color);
+        if(accessory==null) head.addView(open,new LinearLayout.LayoutParams(0,-2,1));
+        else {
+            open.setMinWidth(0); head.addView(open);
+            head.addView(new android.widget.Space(this),new LinearLayout.LayoutParams(0,1,1));
+        }
+        if(accessory!=null) {
+            boolean stack=destination==ENERGY && (getResources().getConfiguration().screenWidthDp<360
+                || getResources().getConfiguration().fontScale>1.15f);
+            if(stack) card.addView(accessory); else head.addView(accessory);
+        }
         return card;
     }
 
     private void buildHome(LinearLayout page) {
-        LinearLayout energyCard=homeCard(page,"Energy","energy",ENERGY);
         schedule=new android.widget.Switch(this);
-        schedule.setText("Run price schedule"); schedule.setTextSize(15); schedule.setTextColor(INK);
-        schedule.setMinimumHeight(dp(48)); energyCard.addView(schedule);
+        schedule.setText("Run price schedule"); schedule.setTextSize(13); schedule.setTextColor(INK);
+        schedule.setSwitchPadding(dp(8)); schedule.setMinimumHeight(dp(48)); schedule.setContentDescription("Run price schedule");
+        int[][] states={new int[]{android.R.attr.state_checked},new int[]{}};
+        schedule.setThumbTintList(new ColorStateList(states,new int[]{TEAL,0xff74857b}));
+        schedule.setTrackTintList(new ColorStateList(states,new int[]{0xffa6d8b7,0xffd5ded6}));
+        LinearLayout energyCard=homeCard(page,"Energy","energy",ENERGY,schedule);
         schedule.setOnClickListener(v -> {
             if (!schedule.isEnabled()) { updateHome(); return; }
             boolean requested=schedule.isChecked();
@@ -321,32 +339,40 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         });
         forecast=new ScheduleStrip(this); energyCard.addView(forecast); gap(page,10);
 
-        LinearLayout statsCard=homeCard(page,"Stats","stats",STATS);
+        LinearLayout statsCard=homeCard(page,"Stats","stats",STATS,null);
         LinearLayout summary=new LinearLayout(this); summary.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout figure=column();
-        TextView caption=text("NET SAVINGS",10,MUTED); caption.setLetterSpacing(.1f); figure.addView(caption);
-        netSavings=text("— SEK",23,INK); netSavings.setTypeface(Typeface.create("sans-serif-medium",0));
+        TextView caption=text("NET SAVINGS",10,MUTED); caption.setTypeface(null,Typeface.BOLD); caption.setLetterSpacing(.11f); figure.addView(caption);
+        netSavings=text("— SEK",27,Ui.PINE); netSavings.setLetterSpacing(-.035f); netSavings.setTypeface(Typeface.create("sans-serif-medium",0));
         figure.addView(netSavings); summary.addView(figure,new LinearLayout.LayoutParams(0,-2,1.1f));
         savings=new SavingsStrip(this);
         summary.addView(savings,new LinearLayout.LayoutParams(0,dp(43),1));
         statsCard.addView(summary); gap(page,10);
 
-        LinearLayout remote=homeCard(page,"Remote","remote",REMOTE);
+        quickFan=button("Fan —",v -> fanDialog(),true);
+        quickFan.setCompoundDrawables(Ui.icon(this,"fan",Ui.MINT,16),null,null,null); quickFan.setCompoundDrawablePadding(dp(5));
+        paintButton(quickFan,0xff284f46,Color.WHITE);
+        LinearLayout remote=homeCard(page,"Remote","remote",REMOTE,quickFan);
+        gap(remote,6);
         LinearLayout temp=new LinearLayout(this); temp.setGravity(Gravity.CENTER_VERTICAL);
         quickMinus=button("−",v -> client.send("temperature",state.optInt("temp")-1),true);
         quickPlus=button("+",v -> client.send("temperature",state.optInt("temp")+1),true);
         quickMinus.setContentDescription("Decrease temperature"); quickPlus.setContentDescription("Increase temperature");
-        quickMinus.setTextSize(23); quickPlus.setTextSize(23);
+        for(Button step:new Button[]{quickMinus,quickPlus}) {
+            step.setTextSize(26); step.setPadding(0,0,0,0);
+            GradientDrawable shape=background(0xff284f46,24); shape.setStroke(dp(1),0xff41665b);
+            step.setBackground(new RippleDrawable(ColorStateList.valueOf(0x407de1b0),shape,null));
+            step.setTextColor(Color.WHITE);
+        }
         temp.addView(quickMinus,new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout readings=column(); readings.setGravity(Gravity.CENTER);
-        quickTarget=text("— °C",26,INK); quickTarget.setTypeface(Typeface.create("sans-serif-medium",0));
-        quickRoom=text("Room —",12,MUTED); quickTarget.setGravity(Gravity.CENTER); quickRoom.setGravity(Gravity.CENTER);
+        quickTarget=text("— °C",37,Color.WHITE); quickTarget.setLetterSpacing(-.045f); quickTarget.setTypeface(Typeface.create("sans-serif-medium",0));
+        quickRoom=text("Room —",12,0xffbfccc5); quickTarget.setGravity(Gravity.CENTER); quickRoom.setGravity(Gravity.CENTER);
         readings.addView(quickTarget); readings.addView(quickRoom);
         temp.addView(readings,new LinearLayout.LayoutParams(0,-2,1));
         temp.addView(quickPlus,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        remote.addView(temp); gap(remote,8);
-        quickFan=button("Fan —",v -> fanDialog(),true); row(remote,quickFan); gap(remote,8);
-        homeProfiles=new ProfilePicker(this,client::profile); remote.addView(homeProfiles);
+        remote.addView(temp); gap(remote,14);
+        homeProfiles=new ProfilePicker(this,client::profile,true); remote.addView(homeProfiles);
     }
 
     private void updateHome() {
@@ -375,7 +401,10 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         JSONObject data=simple ? stats.optJSONObject("simple") : stats;
         JSONObject total=data==null ? null : data.optJSONObject("summary");
         double net=total==null ? Double.NaN : total.optDouble("net_sek");
-        netSavings.setText(Double.isFinite(net)?String.format(Locale.getDefault(),"%+.2f SEK",net):"— SEK");
+        String amount=Double.isFinite(net)?String.format(Locale.getDefault(),"%+.2f",net):"—";
+        android.text.SpannableString figure=new android.text.SpannableString(amount+" SEK");
+        figure.setSpan(new android.text.style.RelativeSizeSpan(.55f),amount.length(),figure.length(),0);
+        netSavings.setText(figure);
         netSavings.setContentDescription("Estimated net savings, all tracked time, "+netSavings.getText());
         savings.update(data==null?null:data.optJSONArray("daily"));
     }

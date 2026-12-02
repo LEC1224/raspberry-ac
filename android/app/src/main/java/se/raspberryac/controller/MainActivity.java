@@ -46,6 +46,8 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private LinearLayout workerMetrics;
     private View connectionDot;
     private Button pair, minus, plus, fan, eco, highPower;
+    private PresenceProfiles profiles;
+    private ProfilePicker remoteProfiles;
     private SetpointView setpoint;
     private EnergyDashboard dashboard;
     private EnergyDialog energyDialog;
@@ -61,6 +63,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        profiles = new PresenceProfiles(this);
         client = new AcClient(this, this);
         buildUi();
         if (saved != null) showPage(saved.getInt("page", 0));
@@ -199,7 +202,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         connectionLine.addView(status); identity.addView(connectionLine);
         brand.addView(identity, new LinearLayout.LayoutParams(0,-2,1));
         settingsPanel = new SettingsPanel(this, this::energyDialog, this::comfortDialog, this::statsDialog,
-            () -> RemoteDialog.show(this, client));
+            () -> RemoteDialog.show(this, client), () -> new ProfileDialog(this, profiles));
         ImageButton gear = Ui.iconButton(this,"settings","Settings",v -> { updateSettingsPanel(); settingsPanel.show(); });
         gear.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30116c52),background(Color.WHITE,24),null));
         brand.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -286,6 +289,8 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         Button off = button("Turn off", view -> client.send("off", null), true); paintButton(off, 0xff285348, Color.WHITE);
         row(hero, on, off); gap(content, 14);
 
+        remoteProfiles = new ProfilePicker(this, client::profile);
+        content.addView(remoteProfiles); gap(content, 14);
         LinearLayout operation = card(content, false);
         infoLabel(operation, "Operating mode", "A mode change turns power on and clears ECO and Hi Power. Temperature and fan changes keep automation running. Dry mode sets the fan to Auto.");
         for (String mode : new String[]{"heat", "cool", "auto", "dry", "fan"})
@@ -378,6 +383,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         updateSettingsPanel();
         boolean enabled = connected && !busy && state.has("temp");
         for (Button control : controls) { control.setEnabled(enabled); control.setAlpha(enabled ? 1f : .38f); }
+        remoteProfiles.bind(profiles.prefs.getString(PresenceProfiles.SELECTED, ""), enabled);
         int temp = state.optInt("temp", 23);
         minus.setEnabled(enabled && temp > 17); plus.setEnabled(enabled && temp < 30);
         minus.setAlpha(minus.isEnabled() ? 1 : .38f); plus.setAlpha(plus.isEnabled() ? 1 : .38f);

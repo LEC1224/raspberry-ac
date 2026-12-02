@@ -723,12 +723,17 @@ final class AcClient {
         });
     }
 
-    void send(String command, Object value) {
+    void profile(String name) { send("set", null, name); }
+
+    void send(String command, Object value) { send(command, value, null); }
+
+    private void send(String command, Object value, String profile) {
         if (busy || !connected || token().isEmpty()) return;
         busy = true;
         final int session = generation;
         final Network network = systemRoute ? null : wifi;
         final String base = endpoint, credential = token();
+        final String expected = pairedInstance();
         listener.connection("Sending command…", true, false, true);
         io.execute(() -> {
             // A queued request must not transmit after leaving this Wi-Fi session.
@@ -736,9 +741,16 @@ final class AcClient {
             JSONObject result = null;
             Exception failure = null;
             try {
-                JSONObject body = new JSONObject().put("command", command).put("request_id", UUID.randomUUID().toString());
-                if (value != null) body.put("value", value);
-                result = request(network, base, "/v1/commands", body, credential);
+                if (profile != null) {
+                    result = new PresenceProfiles(context).apply(profile, null, expected, body -> {
+                        if (!current(session)) throw new IllegalStateException("Connection changed");
+                        return request(network, base, "/v1/commands", body, credential);
+                    });
+                } else {
+                    JSONObject body = new JSONObject().put("command", command).put("request_id", UUID.randomUUID().toString());
+                    if (value != null) body.put("value", value);
+                    result = request(network, base, "/v1/commands", body, credential);
+                }
             } catch (Exception error) { failure = error; }
             final JSONObject response = result;
             final Exception error = failure;

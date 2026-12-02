@@ -51,13 +51,14 @@ final class SettingsPanel {
             }
         }
     }
-    SettingsPanel(Activity host,Runnable price,Runnable room,Runnable model,Runnable access){
+    SettingsPanel(Activity host,Runnable price,Runnable room,Runnable model,Runnable access,Runnable profiles){
         ui=new SettingsForm(host,"Settings",true);
         LinearLayout climate=section("CONTROLLER");
         energy=new Row(climate,"Price automation","energy",price,true);
         comfort=new Row(climate,"Room comfort","comfort",room,true);
         savings=new Row(climate,"Savings model","stats",model,false);
         LinearLayout phone=section("THIS PHONE");
+        new Row(phone,"Hemma / Borta","remote",profiles,true).set(true,"Profile settings");
         Row remote=new Row(phone,"Remote access","network",access,false); remote.set(true,"Connect away from home");
         status=ui.hint(ui.body,"");
         dialog=new AlertDialog.Builder(host).setCustomTitle(ui.titleView).setView(ui.scroll)

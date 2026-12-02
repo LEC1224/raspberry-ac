@@ -75,7 +75,7 @@ public final class SettingsEditorTest extends Instrumentation {
             ui(()->{
                 ((AcClient)field(host,"client")).stop();
                 Runnable opened=()->opens++;
-                hub=new SettingsPanel(host,opened,opened,opened,opened);
+                hub=new SettingsPanel(host,opened,opened,opened,opened,opened);
                 hub.update(false,false,price,model); hub.show(); shown=(AlertDialog)field(hub,"dialog");
             });
             ui(()->{

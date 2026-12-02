@@ -103,7 +103,7 @@ final class ScheduleStrip extends View {
     String estimatedSavings() { return savings; }
 
     /** Attribute the Pi's net window estimates to the OFF time visible in this chart. */
-    private static String estimatedSavings(JSONArray plans,List<Slot> segments,boolean hasPrices,boolean missing) {
+    private static String estimatedSavings(JSONArray plans,List<Slot> segments,boolean hasPrices) {
         if(!hasPrices) return "—";
         List<JSONObject> windows=new ArrayList<>();
         for(int p=0;p<plans.length();p++) {
@@ -136,7 +136,6 @@ final class ScheduleStrip extends View {
             if(cursor!=period.end) return "—";
         }
         String amount=String.format(Locale.getDefault(),"%+.2f SEK",total);
-        if(missing) amount+=" · published hours only";
         if(fallback) amount+=" · fallback pricing";
         return amount;
     }
@@ -164,7 +163,7 @@ final class ScheduleStrip extends View {
         for(Slot s:segments) {
             if(s.state.equals("—")) missing=true; else hasPrices=true;
         }
-        savings=estimatedSavings(plans,segments,hasPrices,missing);
+        savings=estimatedSavings(plans,segments,hasPrices);
         emptyLabel=!hasPrices ? "Waiting for published prices"
             : missing ? "No OFF windows in published hours" : "No planned OFF windows";
         lower=0; upper=0;

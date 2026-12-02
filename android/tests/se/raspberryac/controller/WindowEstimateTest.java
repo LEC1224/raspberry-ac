@@ -132,7 +132,7 @@ public final class WindowEstimateTest extends Instrumentation {
             check(description.contains("OFF 02:00–03:15, 1h15m") && !description.contains(" ON "),
                 "Chart lists only OFF ranges with both times and duration");
             check(strip.estimatedSavings().equals(String.format(Locale.getDefault(),"%+.2f SEK",7.0)
-                +" · published hours only · fallback pricing"),"Combine signed estimates from both plans and qualify incomplete prices");
+                +" · fallback pricing"),"Combine signed estimates from both plans and qualify incomplete prices");
             strip.update(mixed,5400);
             check(strip.estimatedSavings().startsWith(String.format(Locale.getDefault(),"%+.2f SEK",3.0)),
                 "Only the remaining half of an active window counts");

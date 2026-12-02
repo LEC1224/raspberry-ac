@@ -13,6 +13,7 @@ final class ProfilePicker extends LinearLayout {
     private final Button away, home;
     private final Consumer<String> select;
     private final boolean dark;
+    private final boolean showIcons;
     private float downX, downY;
 
     ProfilePicker(Context context, Consumer<String> select) {
@@ -21,6 +22,8 @@ final class ProfilePicker extends LinearLayout {
     ProfilePicker(Context context, Consumer<String> select, boolean dark) {
         super(context);
         this.dark=dark;
+        android.content.res.Configuration config=context.getResources().getConfiguration();
+        showIcons=!dark || (config.screenWidthDp>=360 && config.fontScale<=1.15f);
         this.select = select;
         int pad = Ui.dp(context, 3);
         setPadding(pad,pad,pad,pad);
@@ -38,7 +41,7 @@ final class ProfilePicker extends LinearLayout {
         b.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
         b.setCompoundDrawablePadding(Ui.dp(getContext(),6));
         b.addOnLayoutChangeListener((v,l,t,r,bottom,ol,ot,or,ob) -> {
-            int content=Ui.dp(getContext(),23)+(int)Math.ceil(b.getPaint().measureText(name));
+            int content=(showIcons?Ui.dp(getContext(),23):0)+(int)Math.ceil(b.getPaint().measureText(name));
             int inset=Math.max(Ui.dp(getContext(),4),(r-l-content)/2);
             if(b.getPaddingLeft()!=inset) b.setPadding(inset,0,0,0);
         });
@@ -59,7 +62,7 @@ final class ProfilePicker extends LinearLayout {
             b.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x408abba0),Ui.shape(getContext(),fill,13),null));
             b.setTextColor(color);
-            b.setCompoundDrawables(Ui.icon(getContext(), b==home?"home":"away",color,17),null,null,null);
+            if(showIcons) b.setCompoundDrawables(Ui.icon(getContext(), b==home?"home":"away",color,17),null,null,null);
 
         }
     }

@@ -298,7 +298,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         else super.onBackPressed();
     }
 
-    private LinearLayout homeCard(LinearLayout page,String title,String icon,int destination,View accessory) {
+    private LinearLayout homeCard(LinearLayout page,String title,String icon,int destination) {
         boolean dark=destination==REMOTE;
         LinearLayout card=card(page,dark);
         // Keep natural heights in a scrolling viewport. On taller displays use spare
@@ -308,21 +308,19 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         int color=dark?Color.WHITE:INK, accent=dark?Ui.MINT:TEAL;
         GradientDrawable surface=background(dark?0xff163d36:destination==STATS?0xffe6f0e7:Color.WHITE,22);
         surface.setStroke(dp(1),dark?0xff244d42:destination==STATS?0xffd5e5d7:0xffe2e8e1);
-        card.setBackground(surface); card.setPadding(dp(16),dp(9),dp(16),dp(15));
-        LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL); card.addView(head);
+        card.setBackground(surface); card.setPadding(0,0,0,0);
         Button open=button(title,v -> showPage(destination),false);
         open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         open.setTextSize(20); open.setTypeface(Typeface.create("sans-serif-medium",0));
-        open.setLetterSpacing(-.025f); open.setPadding(0,0,dp(8),0); open.setCompoundDrawablePadding(dp(7));
+        open.setLetterSpacing(-.025f); open.setPadding(dp(16),dp(5),dp(16),0); open.setCompoundDrawablePadding(dp(7));
         open.setCompoundDrawables(Ui.icon(this,icon,accent,20),null,Ui.icon(this,"chevron",accent,14),null);
         paintButton(open,Color.TRANSPARENT,color);
-        head.addView(open,new LinearLayout.LayoutParams(0,-2,1));
-        if(accessory!=null) {
-            boolean stack=destination==ENERGY && (getResources().getConfiguration().screenWidthDp<360
-                || getResources().getConfiguration().fontScale>1.15f);
-            if(stack) card.addView(accessory); else head.addView(accessory);
-        }
-        return card;
+        open.setMinimumHeight(dp(55));
+        card.addView(open,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout body=column();
+        body.setPadding(dp(16),0,dp(16),dp(15));
+        card.addView(body,new LinearLayout.LayoutParams(-1,-2,1));
+        return body;
     }
 
     private void buildHome(LinearLayout page) {
@@ -332,7 +330,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         int[][] states={new int[]{android.R.attr.state_checked},new int[]{}};
         schedule.setThumbTintList(new ColorStateList(states,new int[]{TEAL,0xff74857b}));
         schedule.setTrackTintList(new ColorStateList(states,new int[]{0xffa6d8b7,0xffd5ded6}));
-        LinearLayout energyCard=homeCard(page,"Energy","energy",ENERGY,schedule);
+        LinearLayout energyCard=homeCard(page,"Energy","energy",ENERGY);
         schedule.setOnClickListener(v -> {
             if (!schedule.isEnabled()) { updateHome(); return; }
             boolean requested=schedule.isChecked();
@@ -342,10 +340,17 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         forecast=new ScheduleStrip(this); energyCard.addView(forecast,new LinearLayout.LayoutParams(-1,-2,1));
         View rule=new View(this); rule.setBackgroundColor(Ui.LINE);
         energyCard.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));
-        plannedSavings=text("",14,Ui.PINE); plannedSavings.setPadding(0,dp(8),0,0);
-        energyCard.addView(plannedSavings); gap(page,10);
+        LinearLayout energyFooter=new LinearLayout(this); energyFooter.setGravity(Gravity.CENTER_VERTICAL);
+        energyFooter.setPadding(0,dp(6),0,0);
+        LinearLayout estimate=column();
+        estimate.addView(text("Est 24h savings",13,MUTED));
+        plannedSavings=text("",16,Ui.PINE); plannedSavings.setTypeface(Typeface.create("sans-serif-medium",0));
+        estimate.addView(plannedSavings); estimate.setPadding(0,0,dp(8),0);
+        energyFooter.addView(estimate,new LinearLayout.LayoutParams(0,-2,1));
+        energyFooter.addView(schedule,new LinearLayout.LayoutParams(0,-2,1.1f));
+        energyCard.addView(energyFooter); gap(page,10);
 
-        LinearLayout statsCard=homeCard(page,"Stats","stats",STATS,null);
+        LinearLayout statsCard=homeCard(page,"Stats","stats",STATS);
         LinearLayout summary=new LinearLayout(this); summary.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout figure=column();
         TextView caption=text("NET SAVINGS",10,MUTED); caption.setTypeface(null,Typeface.BOLD); caption.setLetterSpacing(.11f); figure.addView(caption);
@@ -358,7 +363,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         quickFan=button("Fan —",v -> fanDialog(),true);
         quickFan.setCompoundDrawables(Ui.icon(this,"fan",Ui.MINT,16),null,null,null); quickFan.setCompoundDrawablePadding(dp(5));
         paintButton(quickFan,0xff284f46,Color.WHITE);
-        LinearLayout remote=homeCard(page,"Remote","remote",REMOTE,quickFan);
+        LinearLayout remote=homeCard(page,"Remote","remote",REMOTE);
         gap(remote,6);
         LinearLayout temp=new LinearLayout(this); temp.setGravity(Gravity.CENTER_VERTICAL);
         quickMinus=button("−",v -> client.send("temperature",state.optInt("temp")-1),true);
@@ -378,7 +383,11 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         temp.addView(readings,new LinearLayout.LayoutParams(0,-2,1));
         temp.addView(quickPlus,new LinearLayout.LayoutParams(dp(48),dp(48)));
         remote.addView(temp,new LinearLayout.LayoutParams(-1,-2,1)); gap(remote,14);
-        homeProfiles=new ProfilePicker(this,client::profile,true); remote.addView(homeProfiles);
+        LinearLayout remoteFooter=new LinearLayout(this); remoteFooter.setGravity(Gravity.CENTER_VERTICAL);
+        homeProfiles=new ProfilePicker(this,client::profile,true);
+        remoteFooter.addView(homeProfiles,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams fanParams=new LinearLayout.LayoutParams(-2,-2); fanParams.leftMargin=dp(8);
+        remoteFooter.addView(quickFan,fanParams); remote.addView(remoteFooter);
     }
 
     private void updateHome() {
@@ -387,7 +396,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         int target=state.optInt("temp");
         quickTarget.setText(known ? target+" °C" : "— °C");
         quickMinus.setEnabled(ready && target>17); quickPlus.setEnabled(ready && target<30);
-        quickFan.setText("Fan  " + capitalize(state.optString("fan","—"))+"  ▾");
+        quickFan.setText("Fan " + capitalize(state.optString("fan","—"))+" ▾");
         quickFan.setEnabled(ready && !"dry".equals(state.optString("mode")));
         homeProfiles.bind(profiles.prefs.getString(PresenceProfiles.SELECTED,""),ready);
         JSONObject room=energy.optJSONObject("room");
@@ -403,7 +412,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         schedule.setChecked(enabled && reported && !status.optBoolean("paused") && status.optDouble("paused_until",0)<=now);
         schedule.setEnabled(connected && !busy && enabled && reported);
         forecast.update(energy,now);
-        plannedSavings.setText("Est. 24h net savings   "+forecast.estimatedSavings());
+        plannedSavings.setText(forecast.estimatedSavings());
         boolean simple=getSharedPreferences("savings-view",MODE_PRIVATE).getBoolean("simple",true);
         JSONObject data=simple ? stats.optJSONObject("simple") : stats;
         JSONObject total=data==null ? null : data.optJSONObject("summary");

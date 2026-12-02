@@ -105,6 +105,7 @@ final class ScheduleStrip extends View {
     private JSONObject lastEnergy;
     private long start;
     private int columns;
+    private float plotHeight;
     private double lower,upper;
     ScheduleStrip(Context context) { super(context); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES); }
 
@@ -154,14 +155,18 @@ final class ScheduleStrip extends View {
         return Math.max(1,Math.min(4,(int)(width/Math.max(dp(78),cell))));
     }
     private float plotTop() { return sp(14)+dp(12); }
-    private float plotBottom() { return plotTop()+dp(68); }
+    private float plotBottom() { return plotTop()+plotHeight; }
     private float eventsTop() { return plotBottom()+sp(14)+dp(12); }
     private float eventHeight() { return sp(28)+dp(10); }
 
     @Override protected void onMeasure(int ws,int hs) {
         int width=MeasureSpec.getSize(ws); columns=columns(width);
         int rows=outages.isEmpty() ? (hasPrices?1:0) : (outages.size()+columns-1)/columns;
-        setMeasuredDimension(width,(int)Math.ceil(eventsTop()+rows*eventHeight()));
+        plotHeight=dp(68);
+        int natural=(int)Math.ceil(eventsTop()+rows*eventHeight());
+        int height=resolveSize(natural,hs);
+        plotHeight+=Math.max(0,height-natural);
+        setMeasuredDimension(width,height);
     }
 
     private float y(double price) {

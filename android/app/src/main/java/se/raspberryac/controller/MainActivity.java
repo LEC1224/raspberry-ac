@@ -261,7 +261,8 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         scroll.setPadding(dp(16), dp(8), dp(16), dp(20));
         LinearLayout content = column(); scroll.addView(content);
         pages = new LinearLayout[]{column(), column(), column(), column(), column()};
-        for (LinearLayout page : pages) content.addView(page, new LinearLayout.LayoutParams(-1, -2));
+        for (LinearLayout page : pages)
+            content.addView(page, new LinearLayout.LayoutParams(-1,-2,page==pages[HOME]?1f:0f));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         pageHeading(pages[0], "Energy overview");
         energyRoom = new RoomClimateView(this);
@@ -283,6 +284,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private void showPage(int page) {
         if (page < 0 || page >= pages.length) page = HOME;
         pageScroll[selectedPage] = scroll.getScrollY(); selectedPage = page;
+        scroll.setPadding(dp(16),dp(8),dp(16),dp(page==HOME?8:20));
         for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == page ? View.VISIBLE : View.GONE);
         back.setVisibility(page == HOME ? View.GONE : View.VISIBLE);
         brandLogo.setVisibility(page == HOME ? View.VISIBLE : View.GONE);
@@ -299,6 +301,10 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private LinearLayout homeCard(LinearLayout page,String title,String icon,int destination,View accessory) {
         boolean dark=destination==REMOTE;
         LinearLayout card=card(page,dark);
+        // Keep natural heights in a scrolling viewport. On taller displays use spare
+        // height for the price curve and temperature controls, keeping the card gaps even.
+        float weight=destination==ENERGY ? 2f : dark ? 1f : 0f;
+        card.setLayoutParams(new LinearLayout.LayoutParams(-1,-2,weight));
         int color=dark?Color.WHITE:INK, accent=dark?Ui.MINT:TEAL;
         GradientDrawable surface=background(dark?0xff163d36:destination==STATS?0xffe6f0e7:Color.WHITE,22);
         surface.setStroke(dp(1),dark?0xff244d42:destination==STATS?0xffd5e5d7:0xffe2e8e1);
@@ -337,7 +343,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
             updateHome(); // Wait for Pi confirmation before displaying the new state.
             client.pauseEnergy(!requested);
         });
-        forecast=new ScheduleStrip(this); energyCard.addView(forecast); gap(page,10);
+        forecast=new ScheduleStrip(this); energyCard.addView(forecast,new LinearLayout.LayoutParams(-1,-2,1)); gap(page,10);
 
         LinearLayout statsCard=homeCard(page,"Stats","stats",STATS,null);
         LinearLayout summary=new LinearLayout(this); summary.setGravity(Gravity.CENTER_VERTICAL);
@@ -371,7 +377,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         readings.addView(quickTarget); readings.addView(quickRoom);
         temp.addView(readings,new LinearLayout.LayoutParams(0,-2,1));
         temp.addView(quickPlus,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        remote.addView(temp); gap(remote,14);
+        remote.addView(temp,new LinearLayout.LayoutParams(-1,-2,1)); gap(remote,14);
         homeProfiles=new ProfilePicker(this,client::profile,true); remote.addView(homeProfiles);
     }
 

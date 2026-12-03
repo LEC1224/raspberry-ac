@@ -1,7 +1,7 @@
 # Raspberry AC for Android
 
 The native Android app provides the price dashboard, Toshiba remote and Pi
-diagnostics over your home Wi-Fi. **Version 1.10.0 / version code 21** supports
+diagnostics over your home Wi-Fi. **Version 1.10.1 / version code 22** supports
 **Android 8.0+** and targets SDK 36. It needs no cloud account or paid service.
 
 For a new controller, follow [Getting started](../docs/getting-started.md),
@@ -64,8 +64,8 @@ profile is the last profile acknowledged by the Pi on this phone.
 For automatic Hemma, configure **Settings → Remote access**, then open
 **Settings → Hemma / Borta → Hemzon**. Use your current precise location or
 enter the home's latitude and longitude. Choose a radius from 6–100 km
-(default 20 km). The preview shows the outer border and the earliest Hemma
-point, 5 km further in. Enable the switch and save. After updating from the
+(default 20 km). The map centres on the home you choose. Its solid ring marks the outer
+border and its dashed ring marks the earliest Hemma point, 5 km further in. Enable the switch and save. After updating from the
 Kungälv rule you need to choose a home and enable monitoring again.
 
 The phone must first be outside, then drive 5 km closer to home inside the
@@ -75,7 +75,10 @@ Allow notifications and precise location. Under **Ändra platsåtkomst**, choose
 Android delivers background GPS and zone crossings, which can be delayed.
 With **While using the app**, an ongoing Android location-service notification
 keeps GPS available with the screen locked. Open the app after a reboot or
-force-stop to resume monitoring. Location data stays on this phone.
+force-stop to resume monitoring. Arrival tracking runs on the phone. While the
+map is open, it requests visible map tiles for the surrounding area from
+[OpenStreetMap](https://www.openstreetmap.org/copyright). The home coordinates
+and driving history stay on the phone.
 
 Tap **Återställ till Borta** in the confirmed Hemma notification to undo.
 The next visit arms after leaving the radius. If the remote connection is

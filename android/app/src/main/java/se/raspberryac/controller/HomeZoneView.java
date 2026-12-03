@@ -1,59 +1,75 @@
 package se.raspberryac.controller;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
-import android.graphics.*;
-import android.view.View;
+import android.content.Intent;
+import android.net.Uri;
+import android.view.ViewGroup;
+import android.webkit.*;
+import java.io.IOException;
 
-/** Scaled cross-section of the selected zone, with the five-kilometre leg in green. */
-final class HomeZoneView extends View {
-    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private int radius;
-    HomeZoneView(Context context) { super(context); }
+/** Read-only map. Only public raster tile indices are requested from the network. */
+final class HomeZoneView extends WebView {
+    private static final String PAGE = "https://appassets.androidplatform.net/home-zone.html";
+    private static final String CREDIT = "https://www.openstreetmap.org/copyright";
+    private HomeZone draft = new HomeZone(Double.NaN, Double.NaN, HomeZone.DEFAULT_RADIUS);
+    private boolean ready, disposed;
 
-    void radius(int value) {
-        radius = value;
-        setContentDescription("Hemmet i mitten. Zongräns "+value+" km. Efter 5 km inåt återstår "+(value-5)+" km.");
-        invalidate();
+    HomeZoneView(Context context) {
+        super(context);
+        setBackground(Ui.shape(context,Ui.PAPER,12));
+        setClipToOutline(true);
+        setHorizontalScrollBarEnabled(false);
+        setVerticalScrollBarEnabled(false);
+        WebSettings settings = getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setGeolocationEnabled(false);
+        settings.setJavaScriptEnabled(true);
+        settings.setUserAgentString(settings.getUserAgentString()
+            + " RaspberryAC-HomeMap (+https://github.com/LEC1224/raspberry-ac)");
+        setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (PAGE.equals(uri.toString())) {
+                    try {
+                        return new WebResourceResponse("text/html","UTF-8",context.getAssets().open("home-zone.html"));
+                    } catch (IOException error) { throw new IllegalStateException(error); }
+                }
+                if ("https".equals(uri.getScheme()) && "tile.openstreetmap.org".equals(uri.getHost())
+                        && uri.getPath().matches("/[0-9]+/[0-9]+/[0-9]+\\.png")) return null;
+                return new WebResourceResponse("text/plain","UTF-8",null);
+            }
+
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request.hasGesture() && CREDIT.equals(request.getUrl().toString())) {
+                    try { context.startActivity(new Intent(Intent.ACTION_VIEW,request.getUrl())); }
+                    catch (ActivityNotFoundException ignored) { }
+                }
+                return true;
+            }
+
+            @Override public void onPageFinished(WebView view,String url) {
+                if (!disposed && PAGE.equals(url)) { ready=true; render(); }
+            }
+        });
+        loadUrl(PAGE);
     }
 
-    private void ink(int color,float width) {
-        p.setColor(color);
-        p.setStrokeWidth(width);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        p.setStyle(width == 0 ? Paint.Style.FILL : Paint.Style.STROKE);
+    void update(HomeZone zone) {
+        draft = zone;
+        if (ready) render();
     }
 
-    @Override protected void onDraw(Canvas c) {
-        super.onDraw(c);
-        float w=getWidth(), h=getHeight(), u=Math.min(w/280f,h/164f);
-        c.save(); c.translate(w/2,h/2); c.scale(u,u);
-        ink(0xffedf5ed,0); c.drawRoundRect(-w/(2*u),-h/(2*u),w/(2*u),h/(2*u),12,12,p);
-        ink(0xffd9e7da,0);
-        for(int x=-180;x<=180;x+=12) for(int y=-96;y<=96;y+=12) c.drawCircle(x,y,.8f,p);
-        float outer=68, inner=outer*(radius-5f)/radius;
-        ink(0xffd8eadc,0); c.drawCircle(0,0,outer,p);
-        ink(0xfff0f7ed,0); c.drawCircle(0,0,inner,p);
-        ink(0xff749981,1.3f); c.drawCircle(0,0,outer,p);
-        p.setPathEffect(new DashPathEffect(new float[]{3,4},0)); c.drawCircle(0,0,inner,p); p.setPathEffect(null);
-        c.save(); c.rotate(-26);
-        ink(0xffa4b7a9,2); c.drawLine(outer,0,109,0,p);
-        ink(Ui.GREEN,5); c.drawLine(inner,0,outer,0,p);
-        ink(Ui.GREEN,0); c.drawCircle(outer,0,4,p);
-        Path arrow=new Path(); arrow.moveTo(inner-4,0); arrow.lineTo(inner+4,-5);
-        arrow.lineTo(inner+4,5); arrow.close(); c.drawPath(arrow,p);
-        c.restore();
-        // Labels sit outside the rings so even a narrow 5 km band stays legible.
-        ink(0xff789781,1);
-        c.drawLine(-inner,0,-88,0,p); c.drawLine(outer,0,88,0,p);
-        p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        p.setTextAlign(Paint.Align.RIGHT); ink(Ui.MUTED,0); p.setTextSize(8);
-        c.drawText("HEMMA",-90,-3,p);
-        ink(Ui.INK,0); p.setTextSize(13); c.drawText((radius-5)+" km",-90,11,p);
-        p.setTextAlign(Paint.Align.LEFT); ink(Ui.MUTED,0); p.setTextSize(8); c.drawText("GRÄNS",90,-3,p);
-        ink(Ui.INK,0); p.setTextSize(13); c.drawText(radius+" km",90,11,p);
-        ink(Ui.GREEN,0); c.drawCircle(0,0,11,p);
-        ink(Color.WHITE,1.6f); c.drawLine(-6,0,0,-5,p); c.drawLine(0,-5,6,0,p);
-        Path house=new Path(); house.moveTo(-4,-1); house.lineTo(-4,5); house.lineTo(4,5); house.lineTo(4,-1);
-        c.drawPath(house,p); c.restore();
+    private void render() {
+        String center = draft.configured() ? draft.latitude+","+draft.longitude : "null,null";
+        evaluateJavascript("showZone("+center+","+draft.radiusKm+")",null);
+    }
+
+    void dispose() {
+        disposed=true; ready=false;
+        stopLoading();
+        if (getParent() instanceof ViewGroup) ((ViewGroup)getParent()).removeView(this);
+        destroy();
     }
 }

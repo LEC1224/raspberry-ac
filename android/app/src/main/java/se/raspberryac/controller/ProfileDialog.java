@@ -55,7 +55,7 @@ final class ProfileDialog {
         Draft home = new Draft(PresenceProfiles.HOME), away = new Draft(PresenceProfiles.AWAY);
         dialog = new AlertDialog.Builder(host).setCustomTitle(form.titleView).setView(form.scroll)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
-        dialog.setOnDismissListener(d -> zone.close());
+        dialog.setOnDismissListener(d -> zone.dismiss());
         dialog.setOnShowListener(d -> {
             form.prepare(dialog);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {

@@ -7,6 +7,8 @@ import android.content.pm.PackageManager;
 import android.location.*;
 import android.os.*;
 import android.view.View;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.widget.*;
 import java.util.Locale;
 
@@ -29,7 +31,7 @@ final class HomeZoneEditor implements LocationListener {
         HomeZone zone = HomeZone.read(profiles.prefs);
         enabled = form.toggle(group,"Växla automatiskt till Hemma",zone.configured() && profiles.prefs.getBoolean(PresenceProfiles.TRACK,false));
         preview = new HomeZoneView(form.host);
-        group.addView(preview,new LinearLayout.LayoutParams(-1,form.dp(158)));
+        group.addView(preview,new LinearLayout.LayoutParams(-1,form.dp(208)));
         distance = form.text("",16,Ui.INK,true);
         distance.setPadding(0,form.dp(10),0,0); group.addView(distance);
         slider = new SeekBar(form.host); slider.setMax(94); slider.setProgress(zone.radiusKm-6);
@@ -40,7 +42,6 @@ final class HomeZoneEditor implements LocationListener {
             public void onStartTrackingTouch(SeekBar s) { }
             public void onStopTrackingTouch(SeekBar s) { }
         });
-        redraw();
         form.hint(group,"Efter att du passerat gränsen aktiveras Hemma när du kört 5 km närmare hemmet i över 60 km/h.");
         Button current = new Button(form.host); current.setText("Använd min nuvarande plats"); current.setAllCaps(false);
         group.addView(current); current.setOnClickListener(v -> locate());
@@ -48,6 +49,13 @@ final class HomeZoneEditor implements LocationListener {
         group.addView(status);
         lat = form.number(group,"Hemmets latitud",zone.latitude,"°");
         lon = form.number(group,"Hemmets longitud",zone.longitude,"°");
+        TextWatcher recenter = new TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) { }
+            public void onTextChanged(CharSequence s,int start,int before,int count) { redraw(); }
+            public void afterTextChanged(Editable s) { }
+        };
+        lat.addTextChangedListener(recenter); lon.addTextChangedListener(recenter);
+        redraw();
         if (Build.VERSION.SDK_INT >= 29) {
             form.hint(group,"Välj Tillåt alltid under Plats för att dölja bevakningsaviseringen inom hemzonen. Med Tillåt endast när appen används visar Android en tjänsteavisering även där.");
             Button permissions = new Button(form.host); permissions.setAllCaps(false); permissions.setText("Ändra platsåtkomst");
@@ -59,7 +67,7 @@ final class HomeZoneEditor implements LocationListener {
     private void redraw() {
         int radius = 6+slider.getProgress();
         distance.setText("Radie "+radius+" km  ·  Hemma tidigast vid "+(radius-5)+" km");
-        preview.radius(radius);
+        preview.update(new HomeZone(coordinate(lat),coordinate(lon),radius));
     }
 
     private double coordinate(EditText field) {
@@ -111,7 +119,8 @@ final class HomeZoneEditor implements LocationListener {
         finished("Position hämtad · ±"+Math.round(fix.getAccuracy())+" m");
     }
     void finished(String message) { close(); status.setText(message); }
-    void close() {
+    void dismiss() { close(); preview.dispose(); }
+    private void close() {
         handler.removeCallbacks(timeout);
         if (locating) { gps.removeUpdates(this); locating=false; }
     }

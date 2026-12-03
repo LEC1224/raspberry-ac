@@ -27,7 +27,7 @@ def main():
     parser.add_argument("--java", type=Path, default=Path(os.environ["JAVA_HOME"]) if os.environ.get("JAVA_HOME") else None)
     parser.add_argument("--platform", default="android-36")
     parser.add_argument("--build-tools", default="36.0.0")
-    parser.add_argument("--version-code", type=int, default=21)
+    parser.add_argument("--version-code", type=int, default=22)
     parser.add_argument("--version-name", default=(ROOT / "VERSION").read_text().strip())
     args = parser.parse_args()
     if not args.sdk or not args.java:
@@ -67,7 +67,7 @@ def main():
         run([tools / ("aapt2" + exe), "compile", "--dir", source / "res", "-o", resources])
         run([tools / ("aapt2" + exe), "link", "-o", resource_apk, "--manifest", manifest,
              "-I", platform, "--min-sdk-version", "26", "--target-sdk-version", str(target),
-             "--version-code", str(args.version_code), "--version-name", args.version_name, resources])
+             "-A", source / "assets", "--version-code", str(args.version_code), "--version-name", args.version_name, resources])
         java_sources = sorted((source / "java").rglob("*.java"))
         # Use Java 8's compiler runtime for lambda metadata; D8 desugars it for Android.
         run([javac, "-encoding", "UTF-8", "--release", "8", "-classpath",

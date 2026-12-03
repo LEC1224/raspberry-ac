@@ -11,8 +11,9 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.widget.*;
 import java.util.Locale;
+import java.util.HashSet;
 
-final class HomeZoneEditor implements LocationListener {
+final class HomeZoneEditor {
     private final SettingsForm form;
     private final EditText lat, lon;
     private final SeekBar slider;
@@ -20,8 +21,20 @@ final class HomeZoneEditor implements LocationListener {
     private final HomeZoneView preview;
     private final LocationManager gps;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean locating;
-    private final Runnable timeout = () -> finished("Ingen aktuell GPS-position. Försök igen eller ange koordinater.");
+    private final Button current;
+    private static final String USE_CURRENT = "Använd min nuvarande plats";
+    private final HashSet<String> listening = new HashSet<>();
+    private Lookup lookup;
+    private long deadline;
+    private final Runnable countdown = new Runnable() {
+        public void run() {
+            if (lookup == null) return;
+            long left = deadline - SystemClock.elapsedRealtime();
+            if (left <= 0) { finished("Ingen aktuell position hittades. Ange koordinater eller försök igen."); return; }
+            status.setText("Söker efter din plats… " + ((left + 999)/1000) + " s");
+            handler.postDelayed(this,Math.min(left,1000));
+        }
+    };
     final Switch enabled;
 
     HomeZoneEditor(SettingsForm form, PresenceProfiles profiles) {
@@ -43,15 +56,17 @@ final class HomeZoneEditor implements LocationListener {
             public void onStopTrackingTouch(SeekBar s) { }
         });
         form.hint(group,"Efter att du passerat gränsen aktiveras Hemma när du kört 5 km närmare hemmet i över 60 km/h.");
-        Button current = new Button(form.host); current.setText("Använd min nuvarande plats"); current.setAllCaps(false);
-        group.addView(current); current.setOnClickListener(v -> locate());
+        current = new Button(form.host); current.setText(USE_CURRENT); current.setAllCaps(false);
+        group.addView(current); current.setOnClickListener(v -> {
+            if (lookup == null) locate(); else finished("Sökningen avbröts.");
+        });
         status = form.text("",13,Ui.MUTED,false); status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         group.addView(status);
         lat = form.number(group,"Hemmets latitud",zone.latitude,"°");
         lon = form.number(group,"Hemmets longitud",zone.longitude,"°");
         TextWatcher recenter = new TextWatcher() {
             public void beforeTextChanged(CharSequence s,int start,int count,int after) { }
-            public void onTextChanged(CharSequence s,int start,int before,int count) { redraw(); }
+            public void onTextChanged(CharSequence s,int start,int before,int count) { finished(""); redraw(); }
             public void afterTextChanged(Editable s) { }
         };
         lat.addTextChangedListener(recenter); lon.addTextChangedListener(recenter);
@@ -93,38 +108,80 @@ final class HomeZoneEditor implements LocationListener {
     }
 
     void locate() {
-        if (form.host.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (form.host.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             form.host.requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},42);
             return;
         }
-        try {
-            Location last = gps.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (usable(last)) { onLocationChanged(last); return; }
-            if (!gps.isProviderEnabled(LocationManager.GPS_PROVIDER)) { finished("Slå på plats i telefonen eller ange koordinater."); return; }
-            close(); locating = true; status.setText("Hämtar GPS-position…");
-            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0,this);
-            handler.postDelayed(timeout,30_000);
-        } catch (IllegalArgumentException | SecurityException error) { finished("GPS är inte tillgänglig. Ange koordinater."); }
+        stopLookup();
+        Lookup request = new Lookup();
+        lookup = request;
+        Location best = null;
+        for (String provider : gps.getAllProviders()) {
+            if (!provider.equals(LocationManager.GPS_PROVIDER) && !provider.equals(LocationManager.NETWORK_PROVIDER)
+                    && !provider.equals(LocationManager.FUSED_PROVIDER)) continue;
+            try {
+                if (!gps.isProviderEnabled(provider)) continue;
+                Location last = gps.getLastKnownLocation(provider);
+                if (usable(last) && (best == null || last.getAccuracy() < best.getAccuracy())) best = last;
+                gps.requestLocationUpdates(provider,1000,0,request,Looper.getMainLooper());
+                listening.add(provider);
+            } catch (IllegalArgumentException | SecurityException ignored) {
+                // Approximate permission and device capabilities vary by provider.
+            }
+        }
+        if (best != null) { request.onLocationChanged(best); return; }
+        if (listening.isEmpty()) { finished("Platstjänsten är inte tillgänglig. Ange koordinater eller slå på plats i telefonen."); return; }
+        deadline = SystemClock.elapsedRealtime()+15_000;
+        current.setText("Avbryt sökning");
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+        countdown.run();
     }
 
     private boolean usable(Location fix) {
-        if (fix == null || !fix.hasAccuracy() || fix.getAccuracy() > 100) return false;
+        if (fix == null || !fix.hasAccuracy() || !(fix.getAccuracy() >= 0 && fix.getAccuracy() <= 1000)
+                || !(Math.abs(fix.getLatitude()) <= 90 && Math.abs(fix.getLongitude()) <= 180)) return false;
         long age = SystemClock.elapsedRealtime() - fix.getElapsedRealtimeNanos()/1_000_000;
         return age >= 0 && age <= 60_000;
     }
-    public void onLocationChanged(Location fix) {
-        if (!usable(fix)) return;
-        lat.setText(String.format(Locale.ROOT,"%.6f",fix.getLatitude()));
-        lon.setText(String.format(Locale.ROOT,"%.6f",fix.getLongitude()));
-        finished("Position hämtad · ±"+Math.round(fix.getAccuracy())+" m");
+
+    private final class Lookup implements LocationListener {
+        public void onLocationChanged(Location fix) {
+            if (lookup != this || !usable(fix)) return;
+            String label = fix.getAccuracy() > 100 ? "Ungefärlig position" : "Position hämtad";
+            select(fix.getLatitude(),fix.getLongitude(),label+" · ±"+Math.round(fix.getAccuracy())+" m");
+        }
+        public void onProviderDisabled(String provider) {
+            if (lookup != this) return;
+            listening.remove(provider);
+            if (listening.isEmpty()) finished("Platstjänsten är avstängd. Ange hemplatsens koordinater.");
+        }
+        public void onProviderEnabled(String provider) {
+            if (lookup == this) listening.add(provider);
+        }
+        public void onStatusChanged(String provider,int status,Bundle extras) { }
     }
-    void finished(String message) { close(); status.setText(message); }
-    void dismiss() { close(); preview.dispose(); }
-    private void close() {
-        handler.removeCallbacks(timeout);
-        if (locating) { gps.removeUpdates(this); locating=false; }
+
+    private void select(double latitude,double longitude,String message) {
+        stopLookup();
+        lat.setText(String.format(Locale.ROOT,"%.6f",latitude));
+        lon.setText(String.format(Locale.ROOT,"%.6f",longitude));
+        finished(message);
     }
-    public void onProviderDisabled(String provider) { finished("GPS är avstängd."); }
-    public void onProviderEnabled(String provider) { }
-    public void onStatusChanged(String provider,int status,Bundle extras) { }
+
+    void finished(String message) {
+        stopLookup();
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        status.setText(message);
+    }
+    void dismiss() { stopLookup(); preview.dispose(); }
+    private void stopLookup() {
+        handler.removeCallbacks(countdown);
+        if (lookup != null) {
+            Lookup previous = lookup;
+            lookup = null;
+            listening.clear();
+            try { gps.removeUpdates(previous); } catch (SecurityException ignored) { }
+            current.setText(USE_CURRENT);
+        }
+    }
 }

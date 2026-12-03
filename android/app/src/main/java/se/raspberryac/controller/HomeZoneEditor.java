@@ -30,7 +30,10 @@ final class HomeZoneEditor {
         public void run() {
             if (lookup == null) return;
             long left = deadline - SystemClock.elapsedRealtime();
-            if (left <= 0) { finished("Ingen aktuell position hittades. Ange koordinater eller försök igen."); return; }
+            if (left <= 0) {
+                if (!lookup.offerArea()) finished("Ingen aktuell position hittades. Välj hemplats på kartan eller försök igen.");
+                return;
+            }
             status.setText("Söker efter din plats… " + ((left + 999)/1000) + " s");
             handler.postDelayed(this,Math.min(left,1000));
         }
@@ -43,7 +46,11 @@ final class HomeZoneEditor {
         LinearLayout group = form.flatSection("Hemzon",null);
         HomeZone zone = HomeZone.read(profiles.prefs);
         enabled = form.toggle(group,"Växla automatiskt till Hemma",zone.configured() && profiles.prefs.getBoolean(PresenceProfiles.TRACK,false));
-        preview = new HomeZoneView(form.host);
+        preview = new HomeZoneView(form.host,(a,b) -> select(a,b,"Hemplats vald på kartan."));
+        preview.setOnTouchListener((v,event) -> {
+            if (lookup != null && event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) finished("Sökningen avbröts.");
+            return false;
+        });
         group.addView(preview,new LinearLayout.LayoutParams(-1,form.dp(208)));
         distance = form.text("",16,Ui.INK,true);
         distance.setPadding(0,form.dp(10),0,0); group.addView(distance);
@@ -122,38 +129,51 @@ final class HomeZoneEditor {
             try {
                 if (!gps.isProviderEnabled(provider)) continue;
                 Location last = gps.getLastKnownLocation(provider);
-                if (usable(last) && (best == null || last.getAccuracy() < best.getAccuracy())) best = last;
+                if (recent(last) && (best == null || last.getAccuracy() < best.getAccuracy())) best = last;
                 gps.requestLocationUpdates(provider,1000,0,request,Looper.getMainLooper());
                 listening.add(provider);
             } catch (IllegalArgumentException | SecurityException ignored) {
                 // Approximate permission and device capabilities vary by provider.
             }
         }
-        if (best != null) { request.onLocationChanged(best); return; }
-        if (listening.isEmpty()) { finished("Platstjänsten är inte tillgänglig. Ange koordinater eller slå på plats i telefonen."); return; }
+        if (best != null) request.onLocationChanged(best);
+        if (lookup != request) return;
+        if (listening.isEmpty()) { finished("Platstjänsten är inte tillgänglig. Välj hemplats på kartan eller slå på plats i telefonen."); return; }
         deadline = SystemClock.elapsedRealtime()+15_000;
         current.setText("Avbryt sökning");
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
         countdown.run();
     }
 
-    private boolean usable(Location fix) {
-        if (fix == null || !fix.hasAccuracy() || !(fix.getAccuracy() >= 0 && fix.getAccuracy() <= 1000)
+    private boolean recent(Location fix) {
+        if (fix == null || !fix.hasAccuracy() || !(fix.getAccuracy() >= 0 && fix.getAccuracy() <= 20000)
                 || !(Math.abs(fix.getLatitude()) <= 90 && Math.abs(fix.getLongitude()) <= 180)) return false;
         long age = SystemClock.elapsedRealtime() - fix.getElapsedRealtimeNanos()/1_000_000;
         return age >= 0 && age <= 60_000;
     }
 
     private final class Lookup implements LocationListener {
+        private Location area;
+        boolean offerArea() {
+            if (!recent(area)) return false;
+            preview.browseNear(area.getLatitude(),area.getLongitude(),area.getAccuracy());
+            finished("Ungefärligt område · ±"+Math.round(area.getAccuracy())+" m. Välj hemplats på kartan.");
+            return true;
+        }
         public void onLocationChanged(Location fix) {
-            if (lookup != this || !usable(fix)) return;
+            if (lookup != this || !recent(fix)) return;
+            if (fix.getAccuracy() > 1000) {
+                if (!recent(area) || fix.getAccuracy() < area.getAccuracy()) area=fix;
+                if (form.host.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) offerArea();
+                return;
+            }
             String label = fix.getAccuracy() > 100 ? "Ungefärlig position" : "Position hämtad";
             select(fix.getLatitude(),fix.getLongitude(),label+" · ±"+Math.round(fix.getAccuracy())+" m");
         }
         public void onProviderDisabled(String provider) {
             if (lookup != this) return;
             listening.remove(provider);
-            if (listening.isEmpty()) finished("Platstjänsten är avstängd. Ange hemplatsens koordinater.");
+            if (listening.isEmpty()) finished("Platstjänsten är avstängd. Välj hemplats på kartan.");
         }
         public void onProviderEnabled(String provider) {
             if (lookup == this) listening.add(provider);
@@ -165,6 +185,7 @@ final class HomeZoneEditor {
         stopLookup();
         lat.setText(String.format(Locale.ROOT,"%.6f",latitude));
         lon.setText(String.format(Locale.ROOT,"%.6f",longitude));
+        preview.showSelection();
         finished(message);
     }
 

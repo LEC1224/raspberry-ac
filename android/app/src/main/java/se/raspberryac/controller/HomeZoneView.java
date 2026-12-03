@@ -4,18 +4,21 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.view.MotionEvent;
 import android.view.ViewGroup;
+import java.util.function.BiConsumer;
 import android.webkit.*;
 import java.io.IOException;
 
-/** Read-only map. Only public raster tile indices are requested from the network. */
+/** Home-zone preview and draft coordinate picker. Only public raster tile indices are requested from the network. */
 final class HomeZoneView extends WebView {
     private static final String PAGE = "https://appassets.androidplatform.net/home-zone.html";
     private static final String CREDIT = "https://www.openstreetmap.org/copyright";
     private HomeZone draft = new HomeZone(Double.NaN, Double.NaN, HomeZone.DEFAULT_RADIUS);
     private boolean ready, disposed;
+    private String pendingArea;
 
-    HomeZoneView(Context context) {
+    HomeZoneView(Context context, BiConsumer<Double,Double> pick) {
         super(context);
         setBackground(Ui.shape(context,Ui.PAPER,12));
         setClipToOutline(true);
@@ -42,7 +45,16 @@ final class HomeZoneView extends WebView {
             }
 
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (request.hasGesture() && CREDIT.equals(request.getUrl().toString())) {
+                Uri uri = request.getUrl();
+                if (disposed || !request.hasGesture() || !request.isForMainFrame()) return true;
+                if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getAuthority())
+                        && "/select-home".equals(uri.getPath())) {
+                    try {
+                        double lat = Double.parseDouble(uri.getQueryParameter("lat"));
+                        double lon = Double.parseDouble(uri.getQueryParameter("lon"));
+                        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) pick.accept(lat,lon);
+                    } catch (NumberFormatException | NullPointerException ignored) { }
+                } else if (CREDIT.equals(uri.toString())) {
                     try { context.startActivity(new Intent(Intent.ACTION_VIEW,request.getUrl())); }
                     catch (ActivityNotFoundException ignored) { }
                 }
@@ -50,15 +62,36 @@ final class HomeZoneView extends WebView {
             }
 
             @Override public void onPageFinished(WebView view,String url) {
-                if (!disposed && PAGE.equals(url)) { ready=true; render(); }
+                if (!disposed && PAGE.equals(url)) {
+                    ready=true; render();
+                    if (pendingArea != null) { evaluateJavascript(pendingArea,null); pendingArea=null; }
+                }
             }
         });
         loadUrl(PAGE);
     }
 
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (getParent() != null) {
+            int action = event.getActionMasked();
+            getParent().requestDisallowInterceptTouchEvent(action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL);
+        }
+        return super.onTouchEvent(event);
+    }
+
     void update(HomeZone zone) {
         draft = zone;
+        pendingArea=null;
         if (ready) render();
+    }
+
+    void showSelection() {
+        if (ready && draft.configured()) evaluateJavascript("finishPicking()",null);
+    }
+
+    void browseNear(double lat,double lon,float accuracy) {
+        String command = "browseNear("+lat+","+lon+","+accuracy+")";
+        if (ready) evaluateJavascript(command,null); else pendingArea=command;
     }
 
     private void render() {

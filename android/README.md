@@ -1,7 +1,7 @@
 # Raspberry AC for Android
 
 The native Android app provides the price dashboard, Toshiba remote and Pi
-diagnostics over your home Wi-Fi. **Version 1.10.1 / version code 22** supports
+diagnostics over your home Wi-Fi. **Version 1.10.2 / version code 23** supports
 **Android 8.0+** and targets SDK 36. It needs no cloud account or paid service.
 
 For a new controller, follow [Getting started](../docs/getting-started.md),
@@ -62,9 +62,13 @@ on this phone. Save stores the settings for the next switch. The highlighted
 profile is the last profile acknowledged by the Pi on this phone.
 
 For automatic Hemma, configure **Settings → Remote access**, then open
-**Settings → Hemma / Borta → Hemzon**. Use your current precise location or
-enter the home's latitude and longitude. Choose a radius from 6–100 km
-(default 20 km). The map centres on the home you choose. Its solid ring marks the outer
+**Settings → Hemma / Borta → Hemzon**. With no home set, the map opens around
+Göteborg. Pan or tap the map, zoom in and choose **Välj plats här** at the crosshair. You can also enter coordinates
+or use the phone's current location. Location lookup tries available GPS, network
+and fused providers for up to 15 seconds. It shows the accuracy of the fix.
+A rough fix over 1 km opens the picker for confirmation.
+
+Choose a radius from 6–100 km (default 20 km). The map centres on the home you choose. Its solid ring marks the outer
 border and its dashed ring marks the earliest Hemma point, 5 km further in. Enable the switch and save. After updating from the
 Kungälv rule you need to choose a home and enable monitoring again.
 

@@ -18,12 +18,29 @@ body { background:#e9efe9 }
 #credit { bottom:0; right:0; padding:2px 5px; font-size:10px; color:#284b3d }
 #message { bottom:16px; left:6px; padding:4px 7px; max-width:94% }
 button { margin-left:4px; background:transparent; color:#12674c; border:0; text-decoration:underline; font:inherit; padding:3px }
+#pan { position:absolute; inset:0; touch-action:none }
+#hint, #edit, #actions, #zoom { position:absolute; z-index:1 }
+#hint { left:7px; top:7px; background:#fff; border-radius:5px; padding:5px 8px; pointer-events:none }
+#edit, #zoom { right:6px; top:6px }
+#zoom button, #edit, #cancel, #pick { display:inline-block; padding:7px 10px; margin:0; border-radius:5px;
+  background:#fff; color:#184b39; font:600 13px Roboto,sans-serif; text-decoration:none; box-shadow:0 1px 3px #18372a30 }
+#zoom button { font-size:18px; min-width:35px; margin-left:3px }
+#actions { bottom:7px; left:7px }
+#pick { background:#135c46; color:white }
+#pick[aria-disabled=true] { background:#e4e9e6; color:#617168 }
+body.choosing #message { bottom:45px }
+[hidden], #edit[hidden], #cancel[hidden] { display:none !important }
 </style>
 </head>
 <body>
 <div id="tiles" aria-hidden="true"></div>
 <canvas id="rings" role="img"></canvas>
-<div class="legend"><i></i>Gräns <b id="outerKm"></b><i class="inner"></i>Hemma <b id="innerKm"></b></div>
+<div id="pan" hidden tabindex="0" role="group" aria-label="Välj hemplats på kartan. Flytta med piltangenterna."></div>
+<div id="hint" hidden>Flytta kartan till ditt hem</div>
+<button id="edit" hidden>Flytta hemplats</button>
+<div id="zoom" hidden><button id="minus" aria-label="Zooma ut">−</button><button id="plus" aria-label="Zooma in">+</button></div>
+<div id="actions" hidden><a id="pick" aria-disabled="true">Välj plats här</a> <button id="cancel" hidden>Avbryt</button></div>
+<div class="legend" id="legend"><i></i>Gräns <b id="outerKm"></b><i class="inner"></i>Hemma <b id="innerKm"></b></div>
 <div id="message" hidden><span id="status" role="status"></span><button id="retry" hidden>Försök igen</button></div>
 <a id="credit" href="https://www.openstreetmap.org/copyright" hidden>© OpenStreetMap contributors</a>
 <script>
@@ -33,6 +50,8 @@ const tiles = byId('tiles'), canvas = byId('rings'), ctx = canvas.getContext('2d
 const rad = Math.PI / 180, earthKm = 6371.009, maxLatitude = 85.05112878;
 const images = new Map();
 let zone = {lat:null, lon:null, radius:20}, timer;
+// Initial browsing area around Göteborg. Only an explicit selection supplies a home.
+let camera = {lat:57.71, lon:11.97, zoom:8}, choosing = true, centerKey, drag;
 
 function message(text, retry = false) {
   byId('message').hidden = !text;
@@ -98,6 +117,13 @@ function homeMarker() {
 
 function tileStatus() {
   const all = Array.from(images.values());
+  if (choosing) {
+    const ready = images.has(centerKey) && images.get(centerKey).dataset.state === 'loaded';
+    const pick = byId('pick');
+    pick.setAttribute('aria-disabled',String(!ready));
+    if (ready) pick.href='/select-home?lat='+camera.lat.toFixed(6)+'&lon='+camera.lon.toFixed(6);
+    else pick.removeAttribute('href');
+  }
   if (!all.length) return;
   if (all.some(img => img.dataset.state === 'error')) message('Kartan kunde inte laddas.',true);
   else if (all.some(img => img.dataset.state === 'loaded')) message('');
@@ -109,11 +135,13 @@ function fetchTile(img) {
   img.src = img.dataset.url;
 }
 
-function updateTiles(scale, cx, cy, width, height) {
+function updateTiles(scale, cx, cy, width, height, center) {
   const zoom = Math.max(0,Math.min(18,Math.ceil(Math.log2(scale/256))));
   const count = 2 ** zoom, size = scale / count;
-  const left = (zone.lon + 180) / 360 * scale - cx;
-  const top = mercatorY(zone.lat * rad) * scale - cy;
+  const left = (center.lon + 180) / 360 * scale - cx;
+  const top = mercatorY(center.lat * rad) * scale - cy;
+  const centerX = Math.floor((left+cx)/size);
+  centerKey = zoom+'/'+(((centerX%count)+count)%count)+'/'+Math.floor((top+cy)/size);
   const visible = new Set();
   for (let y = Math.max(0,Math.floor(top/size)); y < Math.min(count,Math.ceil((top+height)/size)); y++) {
     for (let x = Math.floor(left/size); x < Math.ceil((left+width)/size); x++) {
@@ -142,26 +170,49 @@ function updateTiles(scale, cx, cy, width, height) {
 }
 
 function showZone(lat, lon, radius) {
+  if (lat === null) choosing = true;
+  else if (lat !== zone.lat || lon !== zone.lon) choosing = false;
   zone = {lat,lon,radius};
+  draw();
+}
+
+function draw() {
+  const {lat,lon,radius} = zone;
   clearTimeout(timer);
   const w = innerWidth, h = innerHeight;
   if (!w || !h) return;
   const hasHome = lat !== null, mapped = hasHome && Math.abs(lat) + radius/earthKm/rad < maxLatitude;
-  byId('credit').hidden = !mapped;
+  document.body.classList.toggle('choosing',choosing);
+  for (const id of ['pan','hint','zoom','actions']) byId(id).hidden=!choosing;
+  byId('cancel').hidden=!hasHome;
+  byId('edit').hidden=choosing;
+  byId('legend').hidden=choosing;
+  byId('credit').hidden = !mapped && !choosing;
   byId('outerKm').textContent=radius+' km'; byId('innerKm').textContent=(radius-5)+' km';
   canvas.setAttribute('aria-label','Hemzon med '+radius+' km radie. Hemma tidigast '+(radius-5)+' km från hemmet.');
   const dpr = devicePixelRatio || 1;
   canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
   const cx = w/2, cy = h/2+6;
   ctx.setTransform(dpr,0,0,dpr,cx*dpr,cy*dpr);
+  if (choosing) {
+    canvas.setAttribute('aria-label','Hårkorset markerar platsen du kan välja.');
+    updateTiles(256 * 2**camera.zoom,cx,cy,w,h,camera);
+    ctx.beginPath(); ctx.arc(0,0,5,0,2*Math.PI);
+    for (let i=0;i<4;i++) {
+      ctx.rotate(Math.PI/2); ctx.moveTo(7,0); ctx.lineTo(14,0);
+    }
+    ctx.lineWidth=4; ctx.strokeStyle='white'; ctx.stroke();
+    ctx.lineWidth=2; ctx.strokeStyle='#135c46'; ctx.stroke();
+    return;
+  }
   const latitude = mapped ? lat*rad : 0;
   const outer = circleOffsets(latitude,radius);
   const scale = Math.min((w/2-9)/Math.max(...outer.map(p=>Math.abs(p[0]))),
     (cy-33)/Math.max(...outer.map(p=>-p[1])), (h-cy-19)/Math.max(...outer.map(p=>p[1])));
-  if (mapped) updateTiles(scale,cx,cy,w,h);
+  if (mapped) updateTiles(scale,cx,cy,w,h,zone);
   else {
     tiles.textContent=''; images.clear();
-    message(hasHome ? 'Bakgrundskarta saknas vid denna breddgrad.' : 'Välj en hemplats för att visa kartan.');
+    message('Bakgrundskarta saknas vid denna breddgrad.');
   }
   const inner = circleOffsets(latitude,radius-5);
   ring(outer,scale,false); ring(inner,scale,true);
@@ -171,7 +222,49 @@ byId('retry').onclick = () => {
   for (const img of images.values()) if (img.dataset.state === 'error') fetchTile(img);
   tileStatus();
 };
-window.addEventListener('resize',()=>showZone(zone.lat,zone.lon,zone.radius));
+function move(dx,dy) {
+  const scale=256*2**camera.zoom;
+  camera.lon=((camera.lon+dx/scale*360+540)%360)-180;
+  const y=Math.min(.999999,Math.max(.000001,mercatorY(camera.lat*rad)+dy/scale));
+  camera.lat=Math.atan(Math.sinh(Math.PI*(1-2*y)))/rad;
+  draw();
+}
+const pan=byId('pan');
+pan.onpointerdown=e=>{
+  if (drag) return;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+  pan.setPointerCapture(e.pointerId);
+};
+pan.onpointermove=e=>{
+  if (!drag || e.pointerId!==drag.id) return;
+  const dx=drag.x-e.clientX, dy=drag.y-e.clientY;
+  if (!drag.moved && Math.hypot(dx,dy)<4) return;
+  drag.moved=true; drag.x=e.clientX; drag.y=e.clientY; move(dx,dy);
+};
+pan.onpointerup=e=>{
+  if (drag && drag.id===e.pointerId && !drag.moved) move(e.clientX-innerWidth/2,e.clientY-innerHeight/2-6);
+  drag=null;
+};
+pan.onpointercancel=()=>{drag=null;};
+pan.onkeydown=e=>{
+  const offset={ArrowLeft:[-32,0],ArrowRight:[32,0],ArrowUp:[0,-32],ArrowDown:[0,32]}[e.key];
+  if (offset) { e.preventDefault(); move(offset[0],offset[1]); }
+};
+function browseNear(lat,lon,accuracy) {
+  const scale = 2*Math.PI*earthKm*1000*Math.cos(lat*rad)*innerHeight/(4*accuracy);
+  camera={lat:Math.min(85,Math.max(-85,lat)),lon,zoom:Math.min(14,Math.max(4,Math.floor(Math.log2(scale/256))))};
+  choosing=true; draw();
+}
+byId('edit').onclick=()=>{
+  camera={lat:Math.min(85,Math.max(-85,zone.lat)),lon:zone.lon,zoom:12};
+  choosing=true; draw();
+};
+function finishPicking() { choosing=false; draw(); }
+byId('cancel').onclick=finishPicking;
+byId('pick').onclick=()=>{ if (byId('pick').hasAttribute('href')) choosing=false; };
+byId('minus').onclick=()=>{ camera.zoom=Math.max(2,camera.zoom-1); draw(); };
+byId('plus').onclick=()=>{ camera.zoom=Math.min(18,camera.zoom+1); draw(); };
+window.addEventListener('resize',draw);
 showZone(null,null,20);
 </script>
 </body>

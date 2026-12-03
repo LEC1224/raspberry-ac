@@ -160,7 +160,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         if (request == 42 && profileDialog != null && profileDialog.dialog.isShowing()) {
             if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
                 profileDialog.zone.locate();
-            else profileDialog.zone.finished("Platsåtkomst saknas. Ange hemplatsens koordinater.");
+            else profileDialog.zone.finished("Platsåtkomst saknas. Välj hemplats på kartan.");
             return;
         }
         if (request == 43 && checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {

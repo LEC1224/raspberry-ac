@@ -1,7 +1,7 @@
 # Raspberry AC for Android
 
 The native Android app provides the price dashboard, Toshiba remote and Pi
-diagnostics over your home Wi-Fi. **Version 1.9.3 / version code 20** supports
+diagnostics over your home Wi-Fi. **Version 1.10.0 / version code 21** supports
 **Android 8.0+** and targets SDK 36. It needs no cloud account or paid service.
 
 For a new controller, follow [Getting started](../docs/getting-started.md),
@@ -61,18 +61,25 @@ ECO, 19 °C and fan 2. Open **Settings → Hemma / Borta** to edit each profile
 on this phone. Save stores the settings for the next switch. The highlighted
 profile is the last profile acknowledged by the Pi on this phone.
 
-For automatic Hemma, configure **Settings → Remote access** and enable the
-Kungälv switch in the profile editor. Allow precise location and notifications.
-The phone recognizes two recent GPS fixes at least five seconds apart within
-4 km of central Kungälv, heading within 45° of north at more than 60 km/h.
-The location service continues with the screen locked and shows an ongoing
-notification. Open the app again after restarting or force-stopping the phone
-app. GPS coordinates, speed and heading stay on the phone.
+For automatic Hemma, configure **Settings → Remote access**, then open
+**Settings → Hemma / Borta → Hemzon**. Use your current precise location or
+enter the home's latitude and longitude. Choose a radius from 6–100 km
+(default 20 km). The preview shows the outer border and the earliest Hemma
+point, 5 km further in. Enable the switch and save. After updating from the
+Kungälv rule you need to choose a home and enable monitoring again.
 
-A confirmed automatic change shows **Återställ till Borta** in the notification.
-Undo applies the configured Borta profile. The rule rearms after the phone
-travels beyond 5 km of the centre. If the remote connection is unavailable,
-the phone reports the unconfirmed attempt without queuing a command.
+The phone must first be outside, then drive 5 km closer to home inside the
+zone at more than 60 km/h. Starting inside does not trigger a command.
+Allow notifications and precise location. Under **Ändra platsåtkomst**, choose
+**Location → Allow all the time** for silent monitoring inside the radius.
+Android delivers background GPS and zone crossings, which can be delayed.
+With **While using the app**, an ongoing Android location-service notification
+keeps GPS available with the screen locked. Open the app after a reboot or
+force-stop to resume monitoring. Location data stays on this phone.
+
+Tap **Återställ till Borta** in the confirmed Hemma notification to undo.
+The next visit arms after leaving the radius. If the remote connection is
+unavailable, the app reports the unconfirmed attempt without queuing a command.
 
 | View | What it contains |
 | --- | --- |

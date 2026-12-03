@@ -7,12 +7,14 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="Raspberry AC" android:icon="@drawable/ic_ac"
         android:theme="@style/AppTheme" android:allowBackup="false"
         android:usesCleartextTraffic="true" android:supportsRtl="true">
+        <receiver android:name=".ArrivalReceiver" android:exported="false" />
         <service android:name=".ArrivalService" android:foregroundServiceType="location" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

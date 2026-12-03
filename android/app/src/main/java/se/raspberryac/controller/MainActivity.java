@@ -62,6 +62,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private StatsDashboard statsDashboard;
     private StatsDialog statsDialog;
     private SettingsPanel settingsPanel;
+    private ProfileDialog profileDialog;
     private LinearLayout[] pages;
     private ScrollView scroll;
     private int selectedPage = HOME;
@@ -82,7 +83,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         super.onResume();
         statsDashboard.foreground();
         if (profiles.prefs.getBoolean(PresenceProfiles.TRACK,false)) {
-            if (ArrivalService.allowed(this)) startTracking();
+            if (HomeZone.read(profiles.prefs).configured() && ArrivalMonitor.allowed(this)) startTracking();
             else disableTracking();
         }
         if (needsLocalPermission()) {
@@ -93,10 +94,11 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private void configureTracking(boolean enabled) {
         if (!enabled) { disableTracking(); return; }
         if (!client.remoteSettings().configured() || !profiles.prefs.contains("token")) {
+            disableTracking();
             Toast.makeText(this,"Para telefonen och konfigurera Remote access innan du aktiverar platsautomatiken.",Toast.LENGTH_LONG).show();
             return;
         }
-        if (ArrivalService.allowed(this)) { startTracking(); return; }
+        if (ArrivalMonitor.allowed(this)) { startTracking(); return; }
         ArrayList<String> permissions = new ArrayList<>();
         if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             permissions.add(android.Manifest.permission.ACCESS_COARSE_LOCATION);
@@ -112,13 +114,41 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         Toast.makeText(this,"Tillåt exakt plats och aviseringar för Raspberry AC i Androids inställningar.",Toast.LENGTH_LONG).show();
     }
     private void disableTracking() {
-        profiles.prefs.edit().putBoolean(PresenceProfiles.TRACK,false).apply();
+        android.content.SharedPreferences.Editor edit = profiles.prefs.edit().putBoolean(PresenceProfiles.TRACK,false);
+        ArrivalMonitor.clearVisit(edit);
+        edit.putString(ArrivalMonitor.GENERATION,java.util.UUID.randomUUID().toString()).apply();
+        ArrivalReceiver.unregister(this);
         stopService(new Intent(this,ArrivalService.class));
-        getSystemService(android.app.NotificationManager.class).cancel(25);
+        android.app.NotificationManager n = getSystemService(android.app.NotificationManager.class);
+        n.cancel(ArrivalMonitor.WATCH_ID); n.cancel(ArrivalMonitor.EVENT_ID);
     }
     private void startTracking() {
         profiles.prefs.edit().putBoolean(PresenceProfiles.TRACK,true).apply();
-        startForegroundService(new Intent(this,ArrivalService.class));
+        try {
+            if (ArrivalMonitor.background(this)) {
+                stopService(new Intent(this,ArrivalService.class));
+                ArrivalReceiver.register(this,new ArrivalMonitor(this));
+            } else {
+                ArrivalReceiver.unregister(this);
+                getSystemService(android.app.NotificationManager.class).cancel(ArrivalMonitor.WATCH_ID);
+                startForegroundService(new Intent(this,ArrivalService.class));
+            }
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException error) {
+            disableTracking();
+            Toast.makeText(this,"Kunde inte starta platsautomatiken. Kontrollera platsinställningarna.",Toast.LENGTH_LONG).show();
+        }
+    }
+
+    void backgroundSettings() {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                android.Manifest.permission.ACCESS_FINE_LOCATION},43);
+        } else if (Build.VERSION.SDK_INT == 29 && !ArrivalMonitor.background(this)) {
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_BACKGROUND_LOCATION},44);
+        } else {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package",getPackageName(),null)));
+        }
     }
 
     private boolean needsLocalPermission() {
@@ -127,8 +157,17 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     }
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == 42 && profileDialog != null && profileDialog.dialog.isShowing()) {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+                profileDialog.zone.locate();
+            else profileDialog.zone.finished("Tillåt exakt plats eller ange koordinater.");
+            return;
+        }
+        if (request == 43 && checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            backgroundSettings(); return;
+        }
         if (request == 41) {
-            if (ArrivalService.allowed(this)) startTracking(); else trackingDenied();
+            if (ArrivalMonitor.allowed(this)) startTracking(); else trackingDenied();
             return;
         }
         if (request == 37 && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) client.start();
@@ -145,6 +184,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         super.onPause();
     }
     @Override protected void onDestroy() {
+        if (profileDialog != null) profileDialog.dialog.dismiss();
         if (settingsPanel != null) settingsPanel.dismiss();
         if (energyDialog != null) energyDialog.dismiss();
         if (comfortDialog != null) comfortDialog.dismiss();
@@ -250,7 +290,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         connectionLine.addView(status); identity.addView(connectionLine);
         brand.addView(identity, new LinearLayout.LayoutParams(0,-2,1));
         settingsPanel = new SettingsPanel(this, this::energyDialog, this::comfortDialog, this::statsDialog,
-            () -> RemoteDialog.show(this, client), () -> new ProfileDialog(this, profiles, this::configureTracking), () -> { settingsPanel.dismiss(); showPage(SYSTEM); });
+            () -> RemoteDialog.show(this, client), () -> profileDialog = new ProfileDialog(this, profiles, this::configureTracking), () -> { settingsPanel.dismiss(); showPage(SYSTEM); });
         ImageButton gear = Ui.iconButton(this,"settings","Settings",v -> { updateSettingsPanel(); settingsPanel.show(); });
         gear.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30116c52),background(Color.WHITE,24),null));
         brand.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));

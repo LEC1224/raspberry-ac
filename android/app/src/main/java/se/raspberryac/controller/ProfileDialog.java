@@ -10,6 +10,8 @@ import java.util.Arrays;
 final class ProfileDialog {
     private final SettingsForm form;
     private final PresenceProfiles profiles;
+    final HomeZoneEditor zone;
+    final AlertDialog dialog;
     private final String[] modes = {"heat","auto","cool"};
     private final String[] fans = {"auto","1","2","3","4","5","quiet"};
     private final String[] temps = new String[14];
@@ -49,16 +51,21 @@ final class ProfileDialog {
         this.profiles = profiles;
         form = new SettingsForm(host,"Hemma / Borta",false);
         for (int i=0; i<temps.length; i++) temps[i] = String.valueOf(17+i);
+        zone = new HomeZoneEditor(form,profiles);
         Draft home = new Draft(PresenceProfiles.HOME), away = new Draft(PresenceProfiles.AWAY);
-        LinearLayout trip = form.flatSection("Kungälv", null);
-        Switch enabled = form.toggle(trip,"Växla automatiskt till Hemma",profiles.prefs.getBoolean(PresenceProfiles.TRACK,false));
-        form.hint(trip,"Vid färd norrut över 60 km/h inom 4 km från centrala Kungälv. Kräver exakt plats, aviseringar och åtkomst till din Pi på resan. Platsen behandlas på telefonen. Du kan ångra bytet i aviseringen.");
-        AlertDialog dialog = new AlertDialog.Builder(host).setCustomTitle(form.titleView).setView(form.scroll)
-            .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w) -> {
+        dialog = new AlertDialog.Builder(host).setCustomTitle(form.titleView).setView(form.scroll)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        dialog.setOnDismissListener(d -> zone.close());
+        dialog.setOnShowListener(d -> {
+            form.prepare(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 SharedPreferences.Editor edit = profiles.prefs.edit();
+                if (!zone.save(profiles.prefs,edit)) return;
                 home.save(edit); away.save(edit); edit.apply();
-                tracking.accept(enabled.isChecked());
-            }).create();
-        dialog.setOnShowListener(d -> form.prepare(dialog)); dialog.show();
+                dialog.dismiss();
+                tracking.accept(zone.enabled.isChecked());
+            });
+        });
+        dialog.show();
     }
 }

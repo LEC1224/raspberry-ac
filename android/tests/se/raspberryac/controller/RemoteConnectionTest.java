@@ -160,11 +160,34 @@ public final class RemoteConnectionTest extends Instrumentation {
             identity = "remote-test-pi";
             check(PresenceProfiles.AWAY.equals(prefs.getString(PresenceProfiles.SELECTED,"")),"Failure retains previous profile");
             ArrivalRule rule = new ArrivalRule();
-            check(!rule.qualifies(4001,20,0,5000) && !rule.qualifies(300,60.0/3.6,0,10000)
-                && !rule.qualifies(300,20,180,15000), "Outside, threshold and southbound excluded");
-            check(!rule.qualifies(300,20,345,20000) && rule.qualifies(300,20,15,25000),
-                "Two recent northbound observations qualify");
-            check(!rule.qualifies(300,20,0,95000), "Expired evidence cannot qualify a new visit");
+            check(!rule.observe(20000,21000,5,25,1000), "Outside arms the next visit");
+            check(!rule.observe(20000,20000,5,25,41000), "Crossed the outer border");
+            check(!rule.observe(20000,19000,5,25,81000), "First kilometre inside");
+            for (int i=1;i<=3;i++)
+                check(!rule.observe(20000,19000-i*1000,5,25,81000+i*40000), "Approach still short of 5 km");
+            check(rule.observe(20000,15000,5,25,241000), "Five kilometres inward qualifies");
+            check(!rule.observe(20000,14000,5,25,281000), "Same visit cannot fire twice");
+
+            ArrivalRule insideOnly = new ArrivalRule();
+            insideOnly.observe(10000,9500,5,30,1000);
+            check(!insideOnly.observe(10000,4000,5,30,185000), "Starting inside never arms arrival");
+            ArrivalRule turn = new ArrivalRule();
+            turn.observe(10000,10100,5,30,1000);
+            turn.observe(10000,7000,5,30,110000);
+            turn.observe(10000,8500,5,30,165000);
+            check(!turn.observe(10000,5001,5,30,285000), "Inward kilometres cannot be counted twice");
+            check(turn.observe(10000,5000,5,30,286000), "Exactly five net kilometres qualifies");
+            turn.observe(10000,10200,5,30,490000);
+            check(!turn.observe(10000,4800,5,60/3.6,690000), "At the speed threshold earns no credit");
+            check(!turn.observe(10000,4600,5,30,695000), "A short fast leg cannot count earlier slow travel");
+            ArrivalRule jump = new ArrivalRule();
+            jump.observe(20000,21000,5,28,1000);
+            check(!jump.observe(20000,14000,5,28,2000), "Impossible location jump discarded");
+            check(!jump.observe(20000,12000,5,28,1000), "Out of order GPS discarded");
+            jump.observe(20000,20500,5,28,201000);
+            check(!jump.observe(20000,14500,5,28,2201000), "An old outside observation cannot arm a late drive");
+            check(!ArrivalRule.drivingBetweenRings(0) && !ArrivalRule.drivingBetweenRings(300000)
+                && ArrivalRule.drivingBetweenRings(200000), "Only plausible highway transit between the two rings qualifies");
 
             final int count = requests.size(); status = 302;
             mainCall("poll"); await(() -> requests.size() > count && !(Boolean)field(client, "polling"), "Redirect rejected");

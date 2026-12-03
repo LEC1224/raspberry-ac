@@ -259,6 +259,8 @@ final class AcClient {
     }
 
     void forget() {
+        ArrivalReceiver.unregister(context);
+        context.getSystemService(android.app.NotificationManager.class).cancel(ArrivalMonitor.WATCH_ID);
         context.stopService(new android.content.Intent(context,ArrivalService.class));
         context.getSystemService(android.app.NotificationManager.class).cancel(25);
         pairingGeneration++;

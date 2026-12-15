@@ -111,21 +111,28 @@ the old installation. Verify the silkscreen before connecting power.
 | --- | --- | --- |
 | Adafruit 5990 VIN | 1 | 3V3 |
 | Transceiver ground | 6 | GND |
-| Receiver signal, formerly BCM23 | 16 | GPIO23 |
-| LED driver input, formerly BCM18 | 12 | GPIO18 |
+| IRin, receiver signal (BCM23) | 16 | GPIO23 |
+| IRout, LED driver input (BCM18) | 12 | GPIO18 |
 | DHT22 module supply | 17 | 3V3 |
 | DHT22 data, formerly BCM4 | 7 | GPIO4 |
-| DHT22 ground | Ground | GND |
+| DHT22 ground | 9 | GND |
 
+On the [Adafruit 5990](https://learn.adafruit.com/adafruit-infrared-ir-remote-transceiver/pinouts),
+**VIN** is the module's supply input. Connect that wire to the ESP32's **3V3**.
+If there is only one 3V3 header pin, use a splitter or breadboard rail to
+feed both modules. For an IR-only test, leave all three sensor leads unplugged.
 Keep both modules on **3.3 V** and use the existing DHT22 pull-up to 3.3 V.
 Keep the IR driver board in the circuit. Do not connect 5 V to the modules
 or GPIO or share signal wires with a powered Pi. Aim the clear emitter at
 the indoor receiver, then power the ESP32 over USB.
 
 1. Check **status** again. Confirm the expected controller, storage, clock,
-   Wi-Fi and prices. Check for fresh room readings. The IR flag only reports
-   driver initialization. Compare the imported mode, temperature and fan with
-   the intended settings before sending any control.
+   Wi-Fi and prices. Check for `room.fresh` and an advancing `room.sampled_at`.
+   The `ir` flag only reports driver initialization. The receiver normally
+   idles high. Check that `ir_commands_received` increases after a valid
+   Toshiba handset command. This count resets on boot. In bench mode the
+   receiver counts commands without changing the saved `state`. Compare the
+   mode, temperature and fan with the intended settings before sending IR.
 2. Run `python esp32/usb.py arm --port COM6` in the tools environment.
    This enables IR and keeps the schedule paused. Arming sends no test
    packet. Check handset reception and do one supervised OFF/ON check with

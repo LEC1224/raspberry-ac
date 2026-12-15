@@ -1,9 +1,12 @@
-#include "device.h"
+#include "response.h"
 #include <ESPmDNS.h>
 
 namespace ac {
 Device device;
 volatile bool synced=false;
+// Diagnostics only. A decoded handset command must never update the saved
+// appliance settings while the controller is disarmed.
+static uint32_t receivedCommands=0;
 void startApi();
 bool startRelay();
 void stopRelay();
@@ -190,6 +193,10 @@ static void serialRequest(char *line) {
     doc["paused"]=device.state.worker.paused;
     doc["owned"]=device.state.worker.owned();
     doc["ir"]=device.infrared.ready;
+    doc["ir_rx_high"]=digitalRead(IR_RX)==HIGH;
+    doc["ir_commands_received"]=receivedCommands;
+    stateJson(doc.createNestedObject("state"),device.state);
+    roomJson(doc.createNestedObject("room"),device);
     doc["storage"]=!device.storageError;
     doc["relay"]=device.relayOnline;
     doc["wsDrops"]=device.disconnects;
@@ -264,8 +271,10 @@ void loop() {
         Lock lock(device.mutex);
         Settings s=device.state.settings;
         bool power=false;
-        if(device.infrared.receive(s,power) && device.state.worker.armed)
-            device.settings(s,Remote,power,epoch());
+        if(device.infrared.receive(s,power)) {
+            ++receivedCommands;
+            if(device.state.worker.armed) device.settings(s,Remote,power,epoch());
+        }
         if(millis()-previous>=100) {
             device.tick();
             previous=millis();

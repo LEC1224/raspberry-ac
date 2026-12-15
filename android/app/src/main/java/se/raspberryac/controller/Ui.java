@@ -48,6 +48,11 @@ final class Ui {
             Rect r=getBounds(); int saved=c.save(); c.translate(r.left,r.top); c.scale(r.width()/24f,r.height()/24f);
             p.setStyle(Paint.Style.STROKE);
             switch(name) {
+                case "power": c.drawArc(3,3,21,21,-52,284,false,p); line(c,12,2,12,11); break;
+                case "minus": line(c,4,12,20,12); break;
+                case "plus": line(c,4,12,20,12); line(c,12,4,12,20); break;
+                case "pause": line(c,8,5,8,19); line(c,16,5,16,19); break;
+                case "play": line(c,6,4,20,12,6,20,6,4); break;
                 case "brand":
                     p.setStrokeWidth(2.2f);
                     for(int i=0;i<3;i++) {

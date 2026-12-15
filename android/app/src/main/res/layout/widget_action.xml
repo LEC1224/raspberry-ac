@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/action_key" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_selected" android:padding="4dp"
+    android:gravity="center" android:orientation="vertical">
+    <ImageView android:id="@+id/action_icon" android:layout_width="25dp" android:layout_height="24dp"
+        android:src="@drawable/widget_power" />
+    <TextView android:id="@+id/action_name" style="@style/WidgetText" android:layout_width="match_parent"
+        android:layout_height="18dp" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="13sp"
+        android:textColor="#123B35" android:text="On" />
+</LinearLayout>

@@ -44,6 +44,9 @@ final class AcClient {
     interface Connector {
         HttpURLConnection open(Network network, URL target) throws Exception;
     }
+    interface Exchange {
+        JSONObject call(String path, JSONObject body) throws Exception;
+    }
     interface Listener {
         void connection(String message, boolean connected, boolean canPair, boolean busy);
         void state(JSONObject state);
@@ -69,6 +72,7 @@ final class AcClient {
     private final WifiManager wifiManager;
     private final SharedPreferences preferences;
     private final Listener listener;
+    private Runnable singleUse;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     // DNS never occupies the executor used for connecting, pairing or controls.
@@ -175,6 +179,37 @@ final class AcClient {
     private String pairedInstance() { return preferences.getString("instance", ""); }
     private boolean current(int session) { return running && session == generation; }
 
+    /** Bounded widget discovery. No polling, network wait, stats sync or retry of a write.
+     * The owner closes this client on completion or deadline. */
+    void discoverOnce(java.util.function.Consumer<Exchange> ready) {
+        if (running || !esp32 || pairedInstance().isEmpty() || token().isEmpty())
+            throw new IllegalStateException("Pair the ESP32 first");
+        final String expected = pairedInstance(), credential = token();
+        final Network initialRoute = connectivity.getActiveNetwork();
+        deviceNetwork = initialRoute;
+        singleUse = () -> {
+            final Network local = wifi, network = systemRoute ? null : wifi;
+            final String base = endpoint;
+            final int session = generation;
+            io.execute(() -> ready.accept((path, body) -> {
+                if (!current(session) || !expected.equals(instance) || !expected.equals(pairedInstance())
+                        || !credential.equals(token()) || !java.util.Objects.equals(initialRoute, connectivity.getActiveNetwork())
+                        || (remote.matches(base) ? !base.equals(preferences.getString("remote_url", ""))
+                            : local == null || connectivity.getNetworkCapabilities(local) == null))
+                    throw new java.util.concurrent.CancellationException();
+                return request(network, base, path, body, credential);
+            }));
+        };
+        running = true;
+        findWifi();
+        if (wifi != null) fallback(generation);
+        final int session = generation;
+        if (remoteAvailable()) main.postDelayed(() -> {
+            if (current(session) && endpoint.isEmpty()) probe(remote.base, session);
+        }, wifi == null ? 0 : 1250);
+        if (wifi == null && !remoteAvailable()) throw new IllegalStateException("Offline");
+    }
+
     void start() {
         if (running) return;
         running = true;
@@ -272,6 +307,7 @@ final class AcClient {
         context.getSystemService(android.app.NotificationManager.class).cancel(25);
         pairingGeneration++;
         preferences.edit().clear().apply();
+        if (esp32) AcWidgets.redraw(context);
         remote = new RemoteEndpoint("", "", "");
         instance = "";
         listener.state(new JSONObject());
@@ -313,7 +349,7 @@ final class AcClient {
         remoteStatus = remote.configured() ? "Waiting to connect" : "Not configured";
         nsdStatus = dnsStatus = "Not started";
         apiStatus = "Not checked";
-        listener.connection(network == null ? (remoteAvailable() ? "Connecting remotely…" : "Connect to your home Wi-Fi") : "Finding your controller…",
+        if (singleUse == null) listener.connection(network == null ? (remoteAvailable() ? "Connecting remotely…" : "Connect to your home Wi-Fi") : "Finding your controller…",
                             false, false, false);
         if (network != null) startDiscovery();
     }
@@ -597,6 +633,7 @@ final class AcClient {
         systemRoute = normalRoute;
         probeQueue.clear();
         stopDiscovery();
+        if (singleUse != null) { singleUse.run(); return; }
         if (token().isEmpty()) listener.connection("Controller found · Pair this phone", false, true, false);
         else poll();
     }
@@ -650,8 +687,10 @@ final class AcClient {
             catch (Exception ignored) { /* Price control remains available without estimates. */ }
         }
         String value = energy.toString();
-        if (!value.equals(preferences.getString("last_energy", "")))
-            preferences.edit().putString("last_energy", value).apply();
+        SharedPreferences.Editor edit = preferences.edit();
+        if (!value.equals(preferences.getString("last_energy", ""))) edit.putString("last_energy", value);
+        if (esp32) edit.putLong("last_sync", System.currentTimeMillis()).remove("widget_error");
+        edit.apply();
         listener.energy(energy);
     }
 

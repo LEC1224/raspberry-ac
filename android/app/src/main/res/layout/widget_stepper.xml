@@ -1,0 +1,17 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1.3"
+    android:gravity="center_vertical" android:orientation="horizontal">
+    <TextView android:id="@+id/lower" style="@style/WidgetKey" android:autoSizeMaxTextSize="30sp"
+        android:text="−" android:contentDescription="Decrease setpoint by one degree" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+        android:layout_weight="2.55" android:paddingHorizontal="3dp" android:orientation="vertical">
+        <TextView android:id="@+id/target" style="@style/WidgetText" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="2" android:text="24°C"
+            android:autoSizeMaxTextSize="36sp" android:textColor="#A7F3CF" />
+        <TextView android:id="@+id/ac_state" style="@style/WidgetText" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:autoSizeMaxTextSize="14sp"
+            android:text="On · Heat · Fan 4" android:textColor="#DAEEE4" />
+    </LinearLayout>
+    <TextView android:id="@+id/raise" style="@style/WidgetKey" android:autoSizeMaxTextSize="30sp"
+        android:text="+" android:contentDescription="Increase setpoint by one degree" />
+</LinearLayout>

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.location.*;
 import android.os.*;
 import android.provider.Settings;
+import org.json.JSONObject;
 
 /** Foreground GPS and Android's background boundary alerts share one visit and undo action. */
 final class ArrivalMonitor {
@@ -152,8 +153,14 @@ final class ArrivalMonitor {
         String instance = profiles.prefs.getString("instance","");
         AcClient client = new AcClient(context,null);
         try {
-            String result = client.travelProfile(name,expected,instance,()->active(generation)).getString("profile_revision");
+            JSONObject reply = client.travelProfile(name,expected,instance,()->active(generation));
+            String result = reply.getString("profile_revision");
             if (active(generation) && result.equals(profiles.revision())) {
+                if (client.esp32 && reply.optJSONObject("state") != null && reply.optJSONObject("energy") != null) {
+                    WidgetRun.remember(profiles.prefs, new WidgetModel(reply.optJSONObject("state"),
+                        reply.optJSONObject("energy"), System.currentTimeMillis()));
+                    new Handler(Looper.getMainLooper()).post(() -> AcWidgets.redraw(context));
+                }
                 boolean home = PresenceProfiles.HOME.equals(name);
                 event(home ? "Växlat till Hemma" : "Återställt till Borta",
                     home ? "5 km närmare hemmet. Tryck för att återställa till Borta." : "Styrenheten har skickat Borta-inställningarna.",

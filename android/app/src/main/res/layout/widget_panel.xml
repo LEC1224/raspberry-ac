@@ -1,0 +1,41 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/widget_shell"
+    android:paddingHorizontal="10dp" android:paddingTop="4dp" android:paddingBottom="8dp">
+    <include layout="@layout/widget_header" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1.35" android:orientation="horizontal" android:background="@drawable/widget_paper"
+        android:layout_margin="3dp" android:paddingHorizontal="6dp" android:paddingVertical="5dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:orientation="vertical">
+            <TextView style="@style/WidgetMetric" android:id="@+id/room_value" android:text="21.5°" />
+            <TextView style="@style/WidgetCaption" android:text="Room" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:orientation="vertical">
+            <TextView style="@style/WidgetMetric" android:id="@+id/humidity" android:text="46%" />
+            <TextView style="@style/WidgetCaption" android:text="Humidity" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:orientation="vertical">
+            <TextView style="@style/WidgetMetric" android:id="@+id/price" android:text="0.82" />
+            <TextView style="@style/WidgetCaption" android:text="SEK/kWh" />
+        </LinearLayout>
+    </LinearLayout>
+    <include layout="@layout/widget_stepper" />
+    <include layout="@layout/widget_power" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1.04" android:orientation="horizontal">
+        <TextView android:id="@+id/mode" style="@style/WidgetKey" android:text="Mode ▾" />
+        <TextView android:id="@+id/fan" style="@style/WidgetKey" android:text="Fan 4 ▾" />
+        <TextView android:id="@+id/eco" style="@style/WidgetKey" android:text="ECO" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1.03" android:orientation="horizontal" android:paddingStart="8dp">
+        <TextView android:id="@+id/schedule" style="@style/WidgetText" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="1.9" android:gravity="start|center_vertical"
+            android:textColor="#C5E4D7" android:text="Next off 17:00" />
+        <TextView android:id="@+id/pause" style="@style/WidgetKey" android:text="Pause"
+            android:background="@drawable/widget_accent" android:textColor="#123B35" />
+    </LinearLayout>
+</LinearLayout>

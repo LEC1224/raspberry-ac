@@ -1,0 +1,35 @@
+<application xmlns:android="http://schemas.android.com/apk/res/android">
+        <activity android:name=".WidgetChoice" android:label="Choose an AC action"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:exported="true" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".WidgetChoice$Controls" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" />
+        <receiver android:name=".AcWidgets$Action" android:label="One tap" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_action" />
+        </receiver>
+        <receiver android:name=".AcWidgets$Room" android:label="Room monitor" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_room" />
+        </receiver>
+        <receiver android:name=".AcWidgets$Remote" android:label="Quick remote" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_remote" />
+        </receiver>
+        <receiver android:name=".AcWidgets$Panel" android:label="Control panel" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_panel" />
+        </receiver>
+</application>

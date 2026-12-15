@@ -1,0 +1,8 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="46dp" android:minHeight="46dp"
+    android:targetCellWidth="1" android:targetCellHeight="1"
+    android:resizeMode="none"
+    android:initialLayout="@layout/widget_loading" android:previewLayout="@layout/widget_action"
+    android:description="@string/widget_action" android:widgetCategory="home_screen"
+    android:configure="se.raspberryac.controller.WidgetChoice" android:widgetFeatures="reconfigurable"
+    android:updatePeriodMillis="0" />

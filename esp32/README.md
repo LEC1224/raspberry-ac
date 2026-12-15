@@ -24,7 +24,7 @@ $python = ".local/esp-tools/Scripts/python.exe"
 & .local/esp-build/Scripts/python.exe -m pip install platformio certifi
 & $python -m pip install esptool==5.7.0 pyserial
 & .local/esp-build/Scripts/pio.exe run -d esp32 -j 2
-& $python scripts/build_android.py --esp32 --version-code 24 --version-name 1.10.2-esp32.1
+& $python scripts/build_android.py --esp32
 ```
 
 **Only for the first install**, the following command backs up and verifies
@@ -74,6 +74,38 @@ The LAN API uses HTTP with a per-phone bearer token. Use it only on a private
 network and never forward port 8765. Pairing and importing relay credentials
 are LAN-only. The Android app checks the platform and device ID before sending
 its saved token. Keep physical access, USB and flash backups private.
+
+## Home screen widgets
+
+ESP32 AC 1.11.0-esp32.1 (version code 25) adds four Android widgets. Open
+the signed `esp32-ac.apk` on your phone and choose **Update** to keep your
+pairing, profiles and history. You can update the phone while the controller
+keeps running. The board's own download stays at the last version flashed
+to its APK partition.
+
+Open the app once to check the connection. Press and hold an empty area of
+the home screen, choose **Widgets → ESP32 AC** and add a widget.
+
+| Widget | Default size | What it does |
+| --- | --- | --- |
+| One tap | 1×1 | Choose Hemma, Borta, power on or off, ±1°C, ECO, swing, schedule pause or resume, or refresh. Each copy has its own action. |
+| Room monitor | 2×2 | Shows room temperature, humidity, last known mode or power off, and setpoint. |
+| Quick remote | 4×2 | Adjust the setpoint, switch on or off, or apply a profile. Shows room temperature, mode, fan and setpoint. |
+| Control panel | 4×4 | Adds mode and fan selection, ECO, humidity, spot price, schedule status and pause or resume. |
+
+Choosing a profile or mode turns the AC on. Configuring a button sends
+nothing. To change it, hold the button and use the launcher's edit option
+if available, or remove that copy and add another.
+
+The three larger widgets request an update every 30 minutes. Android can
+delay updates. **Last** shows the snapshot time, including for the quarter-hour
+price. Tap the refresh arrow for a new reading or the heading to open ESP32 AC.
+IR settings reflect the controller's last known commands. The heat pump
+doesn't report its actual state. Each control tap checks the paired controller
+and reads fresh settings before sending. Failed commands aren't queued for
+reconnection. If a command goes unconfirmed, check the app before trying again.
+
+[Preview all four widgets with simulated readings](../docs/images/esp32-widgets.png)
 
 ## Optional initial settings
 
@@ -231,3 +263,11 @@ Compile `test/HistoryCheck.java` with the app's `StatsBackup.java` and
 `EspEstimates.java`, adding org.json to the classpath, then run
 `java -ea se.raspberryac.controller.HistoryCheck` on that classpath.
 None of these checks transmit IR.
+
+To test widgets, install the signed ESP32 APK on a dedicated, unpaired
+Android emulator with empty app data. With emulator Wi-Fi and mobile data
+off, run `python scripts/check_android_widgets.py --serial emulator-5554`
+using your emulator's serial number. This checks an Android widget host,
+captures previews in `.local/widget-qa/` and tests offline actions. Reconnect
+the emulator and repeat with `--transport` to test discovery, controller
+identity and pairing changes with simulated HTTP responses.

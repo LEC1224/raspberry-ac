@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1.04"
+    android:orientation="horizontal">
+    <TextView android:id="@+id/turn_on" style="@style/WidgetKey" android:text="On"
+        android:background="@drawable/widget_selected" android:textColor="#123B35" />
+    <TextView android:id="@+id/turn_off" style="@style/WidgetKey" android:text="Off" />
+    <TextView android:id="@+id/home_profile" style="@style/WidgetKey" android:text="Hemma" />
+    <TextView android:id="@+id/away_profile" style="@style/WidgetKey" android:text="Borta" />
+</LinearLayout>

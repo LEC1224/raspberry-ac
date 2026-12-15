@@ -10,6 +10,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 import zipfile
 
 
@@ -27,10 +28,14 @@ def main():
     parser.add_argument("--java", type=Path, default=Path(os.environ["JAVA_HOME"]) if os.environ.get("JAVA_HOME") else None)
     parser.add_argument("--platform", default="android-36")
     parser.add_argument("--build-tools", default="36.0.0")
-    parser.add_argument("--version-code", type=int, default=23)
-    parser.add_argument("--version-name", default=(ROOT / "VERSION").read_text().strip())
+    parser.add_argument("--version-code", type=int)
+    parser.add_argument("--version-name")
     parser.add_argument("--esp32", action="store_true", help="Separate ESP32 install, with its own pairing and backup")
     args = parser.parse_args()
+    if args.version_code is None:
+        args.version_code = 25 if args.esp32 else 23
+    if not args.version_name:
+        args.version_name = "1.11.0-esp32.1" if args.esp32 else (ROOT / "VERSION").read_text().strip()
     if not args.sdk or not args.java:
         parser.error("Set ANDROID_HOME and JAVA_HOME, or supply --sdk and --java")
     platform = args.sdk / "platforms" / args.platform / "android.jar"
@@ -68,17 +73,28 @@ def main():
         if args.esp32:
             # Keep the existing Java package but install next to the Pi app.
             name = "se.raspberryac.controller"
-            contents = manifest.read_text(encoding="utf-8").replace(
-                'package="' + name + '"', 'package="' + name + '.esp32"').replace(
-                'android:name=".', 'android:name="' + name + '.').replace(
-                'android:label="Raspberry AC"', 'android:label="ESP32 AC"')
+            namespace = "http://schemas.android.com/apk/res/android"
+            ET.register_namespace("android", namespace)
+            android = "{" + namespace + "}"
+            root = ET.parse(manifest)
+            root.getroot().set("package", name + ".esp32")
+            app = root.find("application")
+            app.set(android + "label", "ESP32 AC")
+            app.extend(ET.parse(source.parent / "esp32/widgets.xml").getroot())
+            for component in app:
+                cls = component.get(android + "name", "")
+                if cls.startswith("."):
+                    component.set(android + "name", name + cls)
             manifest = work / "AndroidManifest.xml"
-            manifest.write_text(contents, encoding="utf-8")
+            root.write(manifest, encoding="utf-8", xml_declaration=True)
         run([tools / ("aapt2" + exe), "compile", "--dir", source / "res", "-o", resources])
+        generated = work / "generated"
+        generated.mkdir()
         run([tools / ("aapt2" + exe), "link", "-o", resource_apk, "--manifest", manifest,
+             "--java", generated, "--custom-package", "se.raspberryac.controller",
              "-I", platform, "--min-sdk-version", "26", "--target-sdk-version", str(target),
              "-A", source / "assets", "--version-code", str(args.version_code), "--version-name", args.version_name, resources])
-        java_sources = sorted((source / "java").rglob("*.java"))
+        java_sources = sorted((source / "java").rglob("*.java")) + list(generated.rglob("R.java"))
         # Use Java 8's compiler runtime for lambda metadata; D8 desugars it for Android.
         run([javac, "-encoding", "UTF-8", "--release", "8", "-classpath",
              platform, "-d", classes] + java_sources)

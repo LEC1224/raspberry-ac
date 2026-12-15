@@ -181,6 +181,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         updateEnabled();
         updateEnergy();
         client.stop();
+        if (client.esp32) AcWidgets.redraw(this);
         super.onPause();
     }
     @Override protected void onDestroy() {

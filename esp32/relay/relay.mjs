@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { expandPlans } from "./plan.mjs";
 
 function error(status, message) {
   return Response.json({ error: message }, { status, headers: { "cache-control": "no-store" } });
@@ -87,7 +88,10 @@ export class Controller extends DurableObject {
     if (!task || task.board !== ws) return;
     const code = Number(message.slice(36, 39));
     if (code === 0 && task.status) {
-      return this.finish(id, new Response(task.chunks.join(""), {
+      let payload;
+      try { payload = expandPlans(task.chunks.join("")); }
+      catch { return this.finish(id, error(502, "Invalid controller response")); }
+      return this.finish(id, new Response(payload, {
         status: task.status,
         headers: { "content-type": "application/json", "cache-control": "no-store" },
       }));

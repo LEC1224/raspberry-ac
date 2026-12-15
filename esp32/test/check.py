@@ -53,7 +53,19 @@ def plans():
         cfg = dict(planner.DEFAULT_CONFIG, **opts)
         weekly = .1 if i%5==4 else 3
         rows = [dict(start=k*900,end=k*900+900,price=p/100000) for k,p in enumerate(prices)]
-        expected = planner.plan_day(rows, cfg, weekly)
+        if "minimum_price_difference" in planner.DEFAULT_CONFIG:
+            expected = planner.plan_day(rows, cfg, weekly)
+        else:
+            # Older Pi releases only expose an absolute floor. Apply the
+            # spread to eligibility without changing the mean or ranking.
+            import math
+            legacy = dict(cfg)
+            spread = legacy.pop("minimum_price_difference", 0)
+            if spread:
+                cut = math.fsum(r["price"]/n for r in rows) + spread
+                legacy["minimum_price"] = max(legacy["minimum_price"], cut - 1e-12)
+            expected = planner.plan_day(rows, legacy, weekly)
+            cfg.setdefault("minimum_price_difference", 0)
         mask = "".join("1" if row["off"] else "0" for row in expected["intervals"])
         yield line("plan",n,weekly,*(int(4*cfg[k]) for k in ("normal_hours","normal_consecutive_hours",
                   "min_recovery_hours")),cfg["minimum_price"],cfg["minimum_price_difference"],

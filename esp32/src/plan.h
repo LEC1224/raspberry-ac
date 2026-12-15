@@ -1,4 +1,7 @@
 #pragma once
+#ifdef ARDUINO_ARCH_ESP32
+#include <esp_heap_caps.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -39,12 +42,21 @@ struct Plan {
 // longer runs at equal cost/starts to break ties toward earlier quarters.
 // Store only reachable triangle indices. At most 25,755 bytes, never on a task stack.
 class Planner {
+#ifdef ARDUINO_ARCH_ESP32
+    // State prices are read and written as aligned 32-bit words. Use the
+    // instruction RAM heap for them, leaving byte-addressable RAM for TLS.
+    int32_t *value=(int32_t*)heap_caps_malloc(5151*sizeof(int32_t),MALLOC_CAP_32BIT);
+#else
     int32_t value[5151];
+#endif
     uint8_t runs[5151];
     static int cell(int remaining,int k) { return remaining*(remaining+1)/2+k; }
 public:
     Plan solve(const Day &day, const Config &c, double weekly) {
         Plan p;
+#ifdef ARDUINO_ARCH_ESP32
+        if(!value) return p;
+#endif
         int n=day.n;
         if (n!=92 && n!=96 && n!=100) return p;
         p.average=day.total()/double(Scale*n);

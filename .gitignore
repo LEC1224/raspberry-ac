@@ -23,6 +23,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 /dist/
+/.cloudflare/
 
 # Android SDK caches, builds and private signing material.
 android/.gradle/

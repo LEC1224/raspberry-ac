@@ -85,7 +85,7 @@ final class SettingsPanel {
         savings.set(ready && stats!=null,stats==null?pending:stats.optBoolean("calibrated")?
             "House calibrated · tariff":"Model inputs · tariff");
         status.setVisibility(connected?View.GONE:View.VISIBLE);
-        status.setText(connected?"":"Connect to your Pi to edit controller settings.");
+        status.setText(connected?"":"Connect to your controller to edit controller settings.");
     }
     void show(){ if(!dialog.isShowing()){ui.scroll.scrollTo(0,0); dialog.show();} }
     void dismiss(){dialog.dismiss();}

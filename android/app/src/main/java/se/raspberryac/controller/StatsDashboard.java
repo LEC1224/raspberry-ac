@@ -65,7 +65,7 @@ final class StatsDashboard extends LinearLayout {
         chartHead.addView(Ui.info(activity, "Reading net history",
             "Above zero is a saving; below zero is added cost or electricity use. Missing estimates appear as gaps.\n\n"
             + "Tap a point or choose a period below to inspect its breakdown. Swipe for older points. Weeks begin on Monday. "
-            + "Session totals charge Pi power during OFF and recovery; calendar totals include all tracked Pi runtime."));
+            + "Session totals charge controller power during OFF and recovery; calendar totals include all tracked controller runtime."));
         LinearLayout filters = row(history);
         grouping = new Spinner(activity, Spinner.MODE_DIALOG); grouping.setMinimumHeight(dp(48)); grouping.setPrompt("Group history points");
         grouping.setContentDescription("History grouping"); filters.addView(grouping, new LayoutParams(0, -2, 1));
@@ -105,7 +105,7 @@ final class StatsDashboard extends LinearLayout {
         breakdown = button(row(history), "Savings breakdown", v -> advanced());
         LinearLayout quality = card(Color.WHITE), coverageHead = row(quality);
         title(coverageHead, "Data coverage");
-        coverageHead.addView(Ui.info(activity, "Data coverage", "Estimates only credit recorded, automatic heating shutoffs. The model includes reheating, standby and Pi electricity. It does not measure consumption.\n\nStatistics refresh every 30 seconds while open. The current quarter is provisional; saved checkpoints can lag by up to 15 minutes."));
+        coverageHead.addView(Ui.info(activity, "Data coverage", "Estimates only credit recorded, automatic heating shutoffs. The model includes reheating, standby and controller electricity. It does not measure consumption.\n\nStatistics refresh every 30 seconds while open. The current quarter is provisional; saved checkpoints can lag by up to 15 minutes."));
         caveat = addText(quality, "", 15, true);
         freshness = addText(quality, "", 13, false); freshness.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         preparing = addText(quality, "", 13, false); preparing.setTextColor(0xff935514);
@@ -180,7 +180,7 @@ final class StatsDashboard extends LinearLayout {
         preparing.setVisibility(recalculating ? View.VISIBLE : View.GONE);
         preparing.setText(stats.optDouble("computed_at", 0) > 0
             ? "Recalculating estimates… showing last completed result" : "Preparing estimates…");
-        caveat.setText(connected && liveStats ? "Live Pi" : stats.has("summary") ? "Saved estimate" : "No saved estimate");
+        caveat.setText(connected && liveStats ? "Live" : stats.has("summary") ? "Saved estimate" : "No saved estimate");
         double through = stats.optDouble("through_at", 0);
         String status = !connected ? "Offline" : syncMessage;
         freshness.setText((through > 0 ? "Through " + timestamp(through) + " · Stockholm" : "")
@@ -204,7 +204,7 @@ final class StatsDashboard extends LinearLayout {
             : simpleMode ? "Simple uses fixed pump input and a reheating allowance.\n\n"
             : "Advanced uses outdoor weather, heat loss, cooling time, heat-pump efficiency and later reheating prices. If data or recovery is incomplete, try Simple for a rough estimate.\n\n";
         new AlertDialog.Builder(activity).setTitle(simpleMode ? "Simple savings model" : "Advanced savings model")
-            .setMessage(assumptions + "Both models include variable charges and VAT, and count Pi power continuously. Savings are modelled from observed automatic heating shutoffs, not a meter or room-temperature history."
+            .setMessage(assumptions + "Both models include variable charges and VAT, and count controller power continuously. Savings are modelled from observed automatic heating shutoffs, not a meter or room-temperature history."
             + (detail.isEmpty() ? "" : "\n\n" + detail)).setPositiveButton("Close", null).show();
     }
     private void renderChart() {
@@ -290,7 +290,7 @@ final class StatsDashboard extends LinearLayout {
         TextView caption = addText(headline, period + " · Net estimate", 13, false); caption.setTextColor(MINT);
         TextView net = addText(headline, metric(row, "net_sek", 1, 2, "SEK") + "  /  " + metric(row, "net_kwh", 1, 3, "kWh"), 20, true);
         net.setTextColor(Color.WHITE);
-        String[] names = {"Avoided heating", "Reheating", "Pi electricity", "Standby"};
+        String[] names = {"Avoided heating", "Reheating", "Controller electricity", "Standby"};
         String[] keys = {"avoided", "rebound", "pi", "standby"};
         double scale = 0;
         for (String key : keys) {
@@ -299,7 +299,7 @@ final class StatsDashboard extends LinearLayout {
         }
         LinearLayout titleRow = row(body); title(titleRow, "Contributions");
         String notes = "Bars compare the absolute kWh of each contribution on one scale. Signs show how each affects net savings. Cheaper reheating can save money even when it uses all the electricity avoided.\n\n"
-            + "Session totals include Pi power during OFF and recovery. Calendar totals include all tracked Pi runtime. ";
+            + "Session totals include controller power during OFF and recovery. Calendar totals include all tracked controller runtime. ";
         if (simpleMode) notes += "Simple charges unfinished reheating at the fallback price until later prices arrive.";
         titleRow.addView(Ui.info(activity, "Estimate contributions", notes + "\n\n" + qualityText(viewData().optJSONObject("quality"))));
         for (int i = 0; i < keys.length; i++) {

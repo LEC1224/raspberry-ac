@@ -38,7 +38,7 @@ final class RoomClimateView extends LinearLayout {
         title.setCompoundDrawablesWithIntrinsicBounds(Ui.icon(context,"climate",TEAL,20),null,null,null);
         title.setCompoundDrawablePadding(dp(6)); heading.addView(title,new LayoutParams(0,-2,1));
         info=Ui.iconButton(context,"info","About room climate",v -> {
-            String explanation="The Pi measures room temperature and humidity. Target is the last setting the Pi saw or sent. The band shows room temperature against the heat floor and cool ceiling for that target.";
+            String explanation="The controller measures room temperature and humidity. Target is the last setting the controller saw or sent. The band shows room temperature against the heat floor and cool ceiling for that target.";
             if(room!=null && !room.isNull("message"))explanation+="\n\n"+room.optString("message");
             explanation+="\n\nComfort protection can end a scheduled OFF early. It leaves manual OFF alone. Active price automation can restore a manual OFF at its scheduled interval boundary. Adjust the limits and sensor correction in Settings.";
             new android.app.AlertDialog.Builder(context).setTitle("Room climate").setMessage(explanation).setPositiveButton("Close",null).show();
@@ -111,13 +111,13 @@ final class RoomClimateView extends LinearLayout {
             :(fresh?"Sensor reading · ":"Last good reading · ")+ageText(age)+" ago");
         JSONObject config=energy.optJSONObject("config");
         boolean enabled=config!=null && config.optBoolean("comfort_guard_enabled");
-        String detail=room==null?"Room feedback needs the updated Pi software.":room.optString("message");
+        String detail=room==null?"Room feedback needs the updated controller software.":room.optString("message");
         if(!connected) detail="Connect to see current comfort protection.";
         else if(room!=null && !fresh) {
-            // Only the Pi knows whether its guard actually blocked a shutoff.
+            // Only the controller knows whether its guard actually blocked a shutoff.
             if(!recentReport || piSaysFresh) detail="Waiting for an update from the Pi. Current comfort status is unknown.";
             else {
-                detail=room.isNull("last_error")?"Waiting for a fresh room reading.":"The Pi can't read the room sensor. It is retrying.";
+                detail=room.isNull("last_error")?"Waiting for a fresh room reading.":"The controller can't read the room sensor. It is retrying.";
                 if(!enabled) detail+=" Comfort protection is disabled.";
                 else if(room.optBoolean("blocked")) detail+=" Price shutoffs are blocked until a fresh reading arrives.";
                 else if(room.has("blocked")) detail+=" The price schedule ignores room temperature until readings return.";

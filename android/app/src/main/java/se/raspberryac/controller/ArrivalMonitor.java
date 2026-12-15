@@ -156,7 +156,7 @@ final class ArrivalMonitor {
             if (active(generation) && result.equals(profiles.revision())) {
                 boolean home = PresenceProfiles.HOME.equals(name);
                 event(home ? "Växlat till Hemma" : "Återställt till Borta",
-                    home ? "5 km närmare hemmet. Tryck för att återställa till Borta." : "Pi:n har skickat Borta-inställningarna.",
+                    home ? "5 km närmare hemmet. Tryck för att återställa till Borta." : "Styrenheten har skickat Borta-inställningarna.",
                     home ? result : null);
             }
         } catch (Exception error) {

@@ -135,7 +135,7 @@ final class EnergyDashboard extends LinearLayout {
         runSchedule.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{TEAL,0xff75877b}));
         runSchedule.setOnCheckedChangeListener((button,checked)->{
             if(binding)return;
-            // Polling and failures leave the switch at its last authenticated Pi state.
+            // Polling and failures leave the switch at its last authenticated controller state.
             binding=true; runSchedule.setChecked(reportedRunning); binding=false;
             if(runSchedule.isEnabled() && checked!=reportedRunning)callback.pause(!checked);
         });
@@ -182,7 +182,8 @@ final class EnergyDashboard extends LinearLayout {
         nextWindow.setText(nextWindowText(enabled,paused,ownedOff)); nextWindow.setVisibility(hasConfig?VISIBLE:GONE);
         reportedRunning=enabled && known && !paused;
         binding=true; runSchedule.setChecked(reportedRunning); binding=false;
-        runSchedule.setEnabled(connected && !busy && enabled && known); runSchedule.setAlpha(runSchedule.isEnabled()?1f:.46f);
+        runSchedule.setEnabled(connected && !busy && enabled && known && status.optBoolean("armed", true));
+        runSchedule.setAlpha(runSchedule.isEnabled()?1f:.46f);
         JSONObject weather=energy.optJSONObject("weather");
         if(weather!=null && weather.optBoolean("configured")){
             double outdoor=weather.optDouble("temperature_c",Double.NaN);
@@ -488,7 +489,7 @@ final class EnergyDashboard extends LinearLayout {
                     assumptions.optDouble("simple_fallback_sek_per_kwh"));
             }
             if (estimate.optBoolean("recovery_interrupted")) detail += "The next planned OFF interrupts recovery; remaining reheating is charged at the fallback price.\n\n";
-            detail += "Net = avoided heating − reheating − standby − Pi. Pi cost covers this OFF and its recovery only. Negative means estimated added cost.\n\n";
+            detail += "Net = avoided heating − reheating − standby − controller. Controller cost covers this OFF and its recovery only. Negative means estimated added cost.\n\n";
         }
         detail += "This is a conditional plan estimate, not recorded or metered savings. The window may be paused, skipped or shortened. Recorded OFF-session estimates are in Stats.";
         TextView body = text(detail, 14, INK); body.setTextIsSelectable(true);
@@ -629,7 +630,7 @@ final class EnergyDashboard extends LinearLayout {
             Iterator<String> keys = origin.keys();
             while (keys.hasNext()) { String key = keys.next(); result.append(label(key)).append(": ").append(origin.opt(key)).append("\n"); }
         }
-        result.append("\nAutomation runs on the Pi while the phone is closed. Manual settings keep automation running; power overrides last until a scheduled window boundary. Pause lasts until Resume. Planned hours are separate from elapsed OFF accounting. Electricity use and savings are estimates.");
+        result.append("\nAutomation runs on the controller while the phone is closed. Manual settings keep automation running; power overrides last until a scheduled window boundary. Pause lasts until Resume. Planned hours are separate from elapsed OFF accounting. Electricity use and savings are estimates.");
         return result.toString();
     }
     private String eventText(JSONObject snapshot) {

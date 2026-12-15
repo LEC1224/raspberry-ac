@@ -165,7 +165,7 @@ final class SettingsForm {
         b.setBackgroundTintList(null); b.setBackground(new RippleDrawable(ColorStateList.valueOf(primary?0x33ffffff:0x16116c52),fill,null));
     }
     void status(TextView view,boolean online,boolean saving){
-        String message=saving?"Saving…":online?"":"Save unavailable until the Pi is ready.";
+        String message=saving?"Saving…":online?"":"Save unavailable until the controller is ready.";
         if(!message.contentEquals(view.getText()))view.setText(message);
         view.setVisibility(online && !saving?View.GONE:View.VISIBLE);
         view.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

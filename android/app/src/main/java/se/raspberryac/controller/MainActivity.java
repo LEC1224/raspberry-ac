@@ -87,7 +87,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
             else disableTracking();
         }
         if (needsLocalPermission()) {
-            connection("Allow local network access to find your Pi", false, false, false);
+            connection("Allow local network access to find your controller", false, false, false);
             requestPermissions(new String[]{"android.permission.ACCESS_LOCAL_NETWORK"}, 37);
         } else client.start();
     }
@@ -280,12 +280,12 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         back = Ui.iconButton(this,"chevron","Back",v -> onBackPressed());
         back.setRotation(180); brand.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
         LinearLayout identity = column(); identity.setPadding(dp(10),0,dp(4),0);
-        TextView title = text("Raspberry AC", 17, INK); title.setTypeface(null, Typeface.BOLD);
+        TextView title = text(client.esp32 ? "ESP32 AC" : "Raspberry AC", 17, INK); title.setTypeface(null, Typeface.BOLD);
         identity.addView(title);
         LinearLayout connectionLine = new LinearLayout(this); connectionLine.setGravity(Gravity.CENTER_VERTICAL);
         connectionDot = new View(this); connectionDot.setBackground(background(MUTED,4));
         connectionLine.addView(connectionDot, new LinearLayout.LayoutParams(dp(6),dp(6)));
-        status = text("Finding your Pi…", 12, MUTED); status.setPadding(dp(5),0,0,0);
+        status = text("Finding your controller…", 12, MUTED); status.setPadding(dp(5),0,0,0);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         connectionLine.addView(status); identity.addView(connectionLine);
         brand.addView(identity, new LinearLayout.LayoutParams(0,-2,1));
@@ -295,7 +295,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         gear.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30116c52),background(Color.WHITE,24),null));
         brand.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));
         header.addView(brand); root.addView(header);
-        pair = button("Pair with your Pi", view -> pairingDialog(), false);
+        pair = button("Pair with your controller", view -> pairingDialog(), false);
         header.addView(pair, new LinearLayout.LayoutParams(-1, -2)); pair.setVisibility(View.GONE);
         scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.setClipToPadding(false);
         scroll.setPadding(dp(16), dp(8), dp(16), dp(20));
@@ -374,7 +374,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         schedule.setOnClickListener(v -> {
             if (!schedule.isEnabled()) { updateHome(); return; }
             boolean requested=schedule.isChecked();
-            updateHome(); // Wait for Pi confirmation before displaying the new state.
+            updateHome(); // Wait for controller confirmation before displaying the new state.
             client.pauseEnergy(!requested);
         });
         forecast=new ScheduleStrip(this); energyCard.addView(forecast,new LinearLayout.LayoutParams(-1,-2,1));
@@ -432,7 +432,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
 
     private void updateHome() {
         if(homeProfiles==null) return;
-        boolean known=state.has("temp"), ready=connected && !busy && known;
+        boolean known=state.has("temp"), ready=connected && !busy && known && armed();
         int target=state.optInt("temp");
         quickTarget.setText(known ? target+" °C" : "— °C");
         quickMinus.setEnabled(ready && target>17); quickPlus.setEnabled(ready && target<30);
@@ -450,7 +450,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         boolean enabled=config!=null && config.optBoolean("enabled");
         boolean reported=status!=null && (status.has("paused") || status.has("paused_until"));
         schedule.setChecked(enabled && reported && !status.optBoolean("paused") && status.optDouble("paused_until",0)<=now);
-        schedule.setEnabled(connected && !busy && enabled && reported);
+        schedule.setEnabled(connected && !busy && enabled && reported && armed());
         forecast.update(energy,now);
         plannedSavings.setText(forecast.estimatedSavings());
         boolean simple=getSharedPreferences("savings-view",MODE_PRIVATE).getBoolean("simple",true);
@@ -471,7 +471,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         TextView kicker = text("LAST KNOWN SETTINGS", 11, Ui.MINT);
         kicker.setLetterSpacing(.12f); kicker.setTypeface(null,Typeface.BOLD); hero.addView(kicker); gap(hero, 6);
         LinearLayout modeRow = new LinearLayout(this); modeRow.setGravity(Gravity.CENTER_VERTICAL);
-        modeTitle = text("Waiting for the Pi", 24, Color.WHITE); modeTitle.setTypeface(null, Typeface.BOLD);
+        modeTitle = text("Waiting for the controller", 24, Color.WHITE); modeTitle.setTypeface(null, Typeface.BOLD);
         modeRow.addView(modeTitle, new LinearLayout.LayoutParams(0, -2, 1));
         rememberedPower = text("—", 12, AMBER); rememberedPower.setTypeface(null, Typeface.BOLD);
         modeRow.addView(rememberedPower); hero.addView(modeRow); gap(hero, 10);
@@ -518,7 +518,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         row(features, eco, highPower); gap(content, 14);
         LinearLayout provenance = new LinearLayout(this); provenance.setGravity(Gravity.CENTER_VERTICAL);
         source = text("", 12, MUTED); provenance.addView(source,new LinearLayout.LayoutParams(0,-2,1));
-        provenance.addView(Ui.info(this,"Last known settings","The Pi records the last command it sent or heard from the handset. Infrared does not report the heat pump’s actual state. Manual power overrides last until a scheduled window boundary; an explicit pause lasts until you resume."));
+        provenance.addView(Ui.info(this,"Last known settings","The controller records the last command it sent or heard from the handset. Infrared does not report the heat pump’s actual state. Manual power overrides last until a scheduled window boundary; an explicit pause lasts until you resume."));
         content.addView(provenance);
     }
     private void infoLabel(LinearLayout parent,String label,String explanation) {
@@ -531,15 +531,15 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     private void buildSystem(LinearLayout content) {
         pageHeading(content, "System & data");
         LinearLayout connection = card(content, true);
-        TextView eyebrow = text("RASPBERRY PI  /  3 B+",11,Ui.MINT); eyebrow.setLetterSpacing(.12f);
+        TextView eyebrow = text(client.esp32 ? "ESP32" : "RASPBERRY PI  /  3 B+",11,Ui.MINT); eyebrow.setLetterSpacing(.12f);
         eyebrow.setTypeface(null,Typeface.BOLD); connection.addView(eyebrow); gap(connection,8);
-        systemStatus = text("Finding your Pi…", 22, Color.WHITE); connection.addView(systemStatus); gap(connection, 18);
+        systemStatus = text("Finding your controller…", 22, Color.WHITE); connection.addView(systemStatus); gap(connection, 18);
         Button details = button("Connection details",view -> connectionDetails(),false);
         Button reconnect = button("Reconnect",view -> client.reconnect(),false);
         paintButton(details,Ui.MINT,Ui.PINE); paintButton(reconnect,0xff285348,Color.WHITE);
         row(connection,details,reconnect); gap(content,14);
         LinearLayout telemetry = card(content, false); label(telemetry, "SCHEDULER HEALTH");
-        systemEnergy = text("Waiting for the Pi", 13, MUTED); telemetry.addView(systemEnergy);
+        systemEnergy = text("Waiting for the controller", 13, MUTED); telemetry.addView(systemEnergy);
         workerMetrics = column(); telemetry.addView(workerMetrics);
         workerClock = reading(workerMetrics,"Clock"); workerOff = reading(workerMetrics,"Schedule owns OFF");
         workerTotal = reading(workerMetrics,"Accounted OFF today"); workerRefresh = reading(workerMetrics,"Price refresh");
@@ -551,7 +551,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         reading(about,"App version").setText(appVersion()); reading(about,"Remote").setText("Toshiba WH-TG01NE");
         reading(about,"Infrared").setText("38 kHz"); reading(about,"Room sensor").setText("DHT22");
         reading(about,"Time zone").setText("Europe/Stockholm"); gap(about, 12);
-        row(about, button("Forget pairing", view -> new AlertDialog.Builder(this).setTitle("Forget this Pi?")
+        row(about, button("Forget pairing", view -> new AlertDialog.Builder(this).setTitle("Forget this controller?")
             .setMessage("You'll need a new pairing code to connect again.").setNegativeButton("Keep pairing", null)
             .setPositiveButton("Forget", (dialog, which) -> client.forget()).show(), false));
     }
@@ -582,9 +582,14 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         paintButton(view, selected ? TEAL : PALE, selected ? Color.WHITE : INK);
         view.setSelected(selected);
     }
+    private boolean armed() {
+        JSONObject details = energy.optJSONObject("status");
+        return !client.esp32 || (details != null && details.optBoolean("armed"));
+    }
+
     private void updateEnabled() {
         updateSettingsPanel();
-        boolean enabled = connected && !busy && state.has("temp");
+        boolean enabled = connected && !busy && state.has("temp") && armed();
         for (Button control : controls) { control.setEnabled(enabled); control.setAlpha(enabled ? 1f : .38f); }
         remoteProfiles.bind(profiles.prefs.getString(PresenceProfiles.SELECTED, ""), enabled);
         int temp = state.optInt("temp", 23);
@@ -605,6 +610,8 @@ public final class MainActivity extends Activity implements AcClient.Listener {
     }
     @Override public void connection(String message, boolean connected, boolean canPair, boolean busy) {
         this.connected = connected; this.busy = busy;
+        if (connected && !busy && !armed())
+            message = client.connectedRemotely() ? "Remote · IR disabled" : "Bench mode · IR disabled";
         if (!message.contentEquals(status.getText())) status.setText(message);
         connectionDot.setBackground(background(connected ? (busy ? 0xffad7118 : TEAL) : MUTED,4));
         status.setTextColor(connected ? TEAL : MUTED);
@@ -630,7 +637,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
             String swing = state.isNull("swing") ? "unknown" : state.optString("swing");
             swingState.setText("Swing: " + swing); remoteSummary.setText("Fan " + speed + "  ·  Swing " + swing);
             String origin = state.optString("source");
-            String from = origin.equals("remote") ? "Original remote" : origin.equals("pi") ? "Pi controller"
+            String from = origin.equals("remote") ? "Original remote" : origin.equals("esp32") ? "ESP32" : origin.equals("imported") ? "Imported settings" : origin.equals("pi") ? "Pi controller"
                 : origin.equals("scheduler") ? "Price schedule" : "Default settings";
             String provenance = "Last known · " + from + "\n" + timestamp(state.optDouble("updated_at", 0));
             source.setText(provenance);
@@ -638,7 +645,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
                 + "\nLast power command: " + (state.optBoolean("power") ? "ON" : "OFF") + "\nSwing: " + swing
                 + " · Feature: " + state.optString("boost", "none") + "\n" + provenance);
         } else {
-            modeTitle.setText("Waiting for the Pi"); rememberedPower.setText("—"); fan.setText("Fan: Auto");
+            modeTitle.setText("Waiting for the controller"); rememberedPower.setText("—"); fan.setText("Fan: Auto");
             swingState.setText("Swing: unknown"); remoteSummary.setText("Fan —  ·  Swing —"); source.setText("");
             systemState.setText("No saved settings yet.");
         }
@@ -702,7 +709,7 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         JSONObject details = energy.optJSONObject("status");
         workerMetrics.setVisibility(details == null ? View.GONE : View.VISIBLE);
         systemEnergy.setVisibility(View.VISIBLE);
-        if (details == null) { systemEnergy.setText("Waiting for the Pi"); return; }
+        if (details == null) { systemEnergy.setText("Waiting for the controller"); return; }
         workerClock.setText(details.optBoolean("clock_ready") ? "Synchronized" : "Waiting for sync");
         workerOff.setText(details.optBoolean("automation_off") ? "Yes · command recorded" : "No");
         workerTotal.setText(String.format(Locale.getDefault(),"%.2f h",details.optDouble("used_off_hours_today",0)));
@@ -745,8 +752,8 @@ public final class MainActivity extends Activity implements AcClient.Listener {
         code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         code.setFilters(new InputFilter[]{new InputFilter.AllCaps(), new InputFilter.LengthFilter(8)});
         code.setPadding(dp(20), dp(16), dp(20), dp(16));
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Pair with your Pi")
-            .setMessage("Enter your pairing code once. The app will find this Pi automatically next time.")
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Pair with your controller")
+            .setMessage("Enter your pairing code once. The app will find this controller automatically next time.")
             .setView(code).setNegativeButton("Cancel", null).setPositiveButton("Pair", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String value = code.getText().toString().trim();

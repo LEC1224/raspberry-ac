@@ -29,6 +29,7 @@ def main():
     parser.add_argument("--build-tools", default="36.0.0")
     parser.add_argument("--version-code", type=int, default=23)
     parser.add_argument("--version-name", default=(ROOT / "VERSION").read_text().strip())
+    parser.add_argument("--esp32", action="store_true", help="Separate ESP32 install, with its own pairing and backup")
     args = parser.parse_args()
     if not args.sdk or not args.java:
         parser.error("Set ANDROID_HOME and JAVA_HOME, or supply --sdk and --java")
@@ -64,6 +65,15 @@ def main():
                 '    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />')
             manifest = work / "AndroidManifest.xml"
             manifest.write_text(manifest_text, encoding="utf-8")
+        if args.esp32:
+            # Keep the existing Java package but install next to the Pi app.
+            name = "se.raspberryac.controller"
+            contents = manifest.read_text(encoding="utf-8").replace(
+                'package="' + name + '"', 'package="' + name + '.esp32"').replace(
+                'android:name=".', 'android:name="' + name + '.').replace(
+                'android:label="Raspberry AC"', 'android:label="ESP32 AC"')
+            manifest = work / "AndroidManifest.xml"
+            manifest.write_text(contents, encoding="utf-8")
         run([tools / ("aapt2" + exe), "compile", "--dir", source / "res", "-o", resources])
         run([tools / ("aapt2" + exe), "link", "-o", resource_apk, "--manifest", manifest,
              "-I", platform, "--min-sdk-version", "26", "--target-sdk-version", str(target),
@@ -101,7 +111,7 @@ def main():
             os.chmod(keystore, 0o600)
         if not password.exists():
             parser.error("Signing password file is missing; preserve the existing key")
-        output = build / "outputs/apk/raspberry-ac.apk"
+        output = build / "outputs/apk" / ("esp32-ac.apk" if args.esp32 else "raspberry-ac.apk")
         output.parent.mkdir(parents=True, exist_ok=True)
         run([java, "-jar", tools / "lib/apksigner.jar", "sign", "--ks", keystore,
              "--ks-key-alias", "raspberry-ac", "--ks-pass", "file:" + str(password),

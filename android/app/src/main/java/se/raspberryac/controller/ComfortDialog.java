@@ -21,7 +21,7 @@ final class ComfortDialog {
         enabled=ui.toggle(form,"Protect room comfort",config.optBoolean("comfort_guard_enabled"));
         heat=ui.number(form,"Allowed drop below heat target",config.optDouble("comfort_heat_drop_c",2),"°C");
         cool=ui.number(form,"Allowed rise above cool target",config.optDouble("comfort_cool_rise_c",2),"°C");
-        LinearLayout sensor=ui.flatSection("Room sensor","The correction is added to the sensor reading. Compare with a trusted thermometer away from Pi heat, direct sunlight and airflow. The supported adjustment is −5 to +5 °C.");
+        LinearLayout sensor=ui.flatSection("Room sensor","The correction is added to the sensor reading. Compare with a trusted thermometer away from controller heat, direct sunlight and airflow. The supported adjustment is −5 to +5 °C.");
         offset=ui.number(sensor,"Temperature correction",config.optDouble("room_temperature_offset_c",0),"°C");
         note=ui.hint(ui.body,"");
         dialog=new AlertDialog.Builder(context).setCustomTitle(ui.titleView).setView(ui.scroll)

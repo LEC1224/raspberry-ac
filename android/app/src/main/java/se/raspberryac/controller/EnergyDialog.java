@@ -36,7 +36,7 @@ final class EnergyDialog {
         this.activity = activity;
         this.callback = callback;
         ui=new SettingsForm(activity,"Price automation",false);
-        LinearLayout general=ui.flatSection("Schedule","When enabled, the Pi can turn the heat pump off during costly quarters and restore it afterward. Pausing from the dashboard keeps these settings.");
+        LinearLayout general=ui.flatSection("Schedule","When enabled, the controller can turn the heat pump off during costly quarters and restore it afterward. Pausing from the dashboard keeps these settings.");
         enabled=ui.toggle(general,"Enable automatic price control",config.optBoolean("enabled",false));
         TextView caption=ui.text("Electricity zone",14,SettingsForm.INK,true); general.addView(caption);
         zone = new Spinner(activity);
@@ -77,7 +77,7 @@ final class EnergyDialog {
         minimumDifference=ui.number(floor,"Minimum gap above daily average",ore(config.optDouble("minimum_price_difference",.3)),"öre/kWh");
         LinearLayout weather=ui.group("Outdoor weather","The cap shortens the longest OFF interval as the forecast gets colder, interpolating between your two limits. Set the cold limit to 0 to block OFF at that temperature or below. With this cap enabled, missing or stale weather blocks new OFF periods and ends scheduler-owned OFF. The indoor limit is separate, under Room comfort.",false);
         weatherEnabled=ui.toggle(weather,"Limit OFF time in cold weather",config.optBoolean("weather_guard_enabled",false));
-        ui.hint(weather,"The Pi shares town coordinates with Open-Meteo for forecasts and estimates, even when the cap is off.");
+        ui.hint(weather,"The controller shares town coordinates with Open-Meteo for forecasts and estimates, even when the cap is off.");
         latitude=ui.number(weather,"Town latitude",config.optDouble("weather_latitude",Double.NaN),"° N");
         longitude=ui.number(weather,"Town longitude",config.optDouble("weather_longitude",Double.NaN),"° E");
         warmC=ui.number(weather,"Mild temperature",config.optDouble("weather_warm_c",5),"°C");

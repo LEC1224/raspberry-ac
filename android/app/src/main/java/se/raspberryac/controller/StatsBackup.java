@@ -50,6 +50,49 @@ final class StatsBackup {
         catch (Exception ignored) { return new JSONObject(); }
     }
 
+    private JSONObject metadata;
+
+    synchronized JSONObject refresh(JSONObject value) throws Exception {
+        select(value.getString("dataset_id"));
+        if (value.optInt("phone_model") != 1) {
+            metadata = null;
+            remember(value);
+            return value;
+        }
+        metadata = value;
+        JSONObject previous = summary();
+        previous.put("config",value.getJSONObject("config"));
+        previous.put("phone_model",1).put("dataset_id",dataset);
+        return previous;
+    }
+
+    // Snapshot immutable files, then release the lock for potentially long
+    // reductions. Save only if this result still describes the current dataset.
+    interface Reducer {
+        JSONObject calculate(File[] pages, JSONObject metadata) throws Exception;
+    }
+
+    JSONObject reduced(Reducer reducer) throws Exception {
+        final JSONObject meta;
+        final File[] inputs;
+        final long end;
+        synchronized(this) {
+            if (metadata == null) return null;
+            meta = metadata; end = cursor;
+            JSONObject saved = summary();
+            if (saved.optLong("last_source_id",-1)==end && saved.has("simple")
+                    && meta.getJSONObject("config").toString().equals(saved.optString("config")))
+                return saved;
+            inputs = pages();
+        }
+        JSONObject value = reducer.calculate(inputs,meta);
+        synchronized(this) {
+            if (cursor!=end || metadata!=meta || !dataset.equals(value.getString("dataset_id"))) return null;
+            remember(value);
+        }
+        return value;
+    }
+
     synchronized void remember(JSONObject value) throws Exception {
         select(value.getString("dataset_id"));
         atomic(new File(directory, "summary.json"), value.toString());
@@ -102,7 +145,7 @@ final class StatsBackup {
                 .put("source_through_at", value.opt("source_through_at"))
                 .put("summary_provisional_live", value.optBoolean("provisional_live"))
                 .put("exported_at", System.currentTimeMillis() / 1000.0)
-                .put("description", "Model estimates and original Pi source rows. Summary may include a provisional current quarter. Contains no pairing credentials.");
+                .put("description", "Model estimates and original controller source rows. Summary may include a provisional current quarter. Contains no pairing credentials.");
             entry(zip, "manifest.json", manifest.toString(2).getBytes(StandardCharsets.UTF_8));
             entry(zip, "summary.json", value.toString(2).getBytes(StandardCharsets.UTF_8));
             zip.putNextEntry(new ZipEntry("source.jsonl"));

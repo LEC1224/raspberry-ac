@@ -12,12 +12,14 @@ final class RemoteDialog {
     static AlertDialog show(Activity activity, AcClient client) {
         RemoteEndpoint saved=client.remoteSettings();
         SettingsForm ui=new SettingsForm(activity,"Remote access",false);
-        LinearLayout setup=ui.flatSection("Automatic setup","On your home Wi-Fi, import the remote address and any access credentials from your paired Pi. This saves the connection on this phone immediately.");
-        Button load=action(ui,setup,"Load from Pi",false);
+        LinearLayout setup=ui.flatSection("Automatic setup","On your home Wi-Fi, import the remote address and any access credentials from your paired controller. This saves the connection on this phone immediately.");
+        Button load=action(ui,setup,"Load from controller",false);
         ui.hint(setup,"Import over home Wi-Fi.");
         LinearLayout manual=ui.flatSection("Remote endpoint",null);
         EditText address=field(ui,manual,"HTTPS address","https://ac.example.com",saved.base,false);
-        LinearLayout auth=ui.group("Cloudflare Access","Only required if your endpoint uses Cloudflare Access service tokens. Credentials are stored on this phone.",false);
+        LinearLayout auth=ui.group(client.esp32 ? "Relay credentials" : "Cloudflare Access",
+            client.esp32 ? "Load these from the controller on home Wi-Fi." :
+                "Only required if your endpoint uses Cloudflare Access service tokens. Credentials are stored on this phone.",false);
         EditText id=field(ui,auth,"Client ID","Client ID",saved.clientId,true);
         EditText secret=field(ui,auth,"Client secret","Client secret",saved.clientSecret,true);
         Button disable=action(ui,ui.body,"Disable remote access",true);

@@ -33,8 +33,8 @@ final class StatsDialog {
         field(house,config,"rebound_cop_factor","Reheating COP multiplier","×",.9,.3,1);
         field(house,config,"recovery_hours","Reheating duration","h",2,.25,24);
         calibrated=ui.toggle(house,"Calibrated for my house",config.optBoolean("calibrated"));
-        LinearLayout power=ui.group("Equipment power","Use wall-plug watts for the Raspberry Pi, including the transceiver and power-supply losses. This is a continuous cost in the model.",false);
-        field(power,config,"pi_watts","Pi & transceiver","W",4,0,30);
+        LinearLayout power=ui.group("Equipment power","Use wall-plug watts for the controller, including the transceiver and power-supply losses. This is a continuous cost in the model.",false);
+        field(power,config,"pi_watts","Controller & transceiver","W",4,0,30);
         field(power,config,"standby_watts","Heat pump standby","W",1,0,100);
         LinearLayout tariff=ui.group("Electricity tariff","Enter variable grid fees, tax and supplier charges before VAT. VAT applies to spot price plus these charges. Exclude fixed monthly fees.",false);
         field(tariff,config,"variable_tariff_sek_per_kwh","Variable charges before VAT","SEK/kWh",0,0,10);

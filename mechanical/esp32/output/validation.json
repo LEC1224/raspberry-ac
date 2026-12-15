@@ -1,6 +1,6 @@
 {
-  "model": "ESP32 AC shelf case v1",
-  "source_sha256": "a0ea6df3fdc010106b6b536918a17d9b38ce319c95c8f320dbf22931c827e6a5",
+  "model": "ESP32 AC snap-fit shelf case v2",
+  "source_sha256": "13c6d7213dce70836bfd524238aacea3f9d2557d02cd1df47241b1c79d21b270",
   "dimensions": {
     "units": "mm",
     "size": [
@@ -59,24 +59,13 @@
       15.25,
       6.4
     ],
-    "bolts": [
-      [
-        16,
-        4.15
-      ],
-      [
-        50,
-        4.15
-      ],
-      [
-        4.8,
-        59.45
-      ],
-      [
-        61.2,
-        59.45
-      ]
+    "clip_centers": [
+      13.25,
+      52.75
     ],
+    "clip_width": 6.5,
+    "clip_engagement": 0.5,
+    "wall": 2.2,
     "wall_heads": [
       [
         9.5,
@@ -87,8 +76,7 @@
         43
       ]
     ],
-    "m2_pilot": 1.7,
-    "m3_pilot": 2.6
+    "m2_pilot": 1.7
   },
   "print_files": {
     "base.stl": {
@@ -97,21 +85,21 @@
         64.0,
         31.8
       ],
-      "volume_mm3": 29666.46,
-      "triangles": 4980,
-      "single_closed_positive_solid": true,
-      "sha256": "d633208b206bb18c5dc10d20601371481feaf36588cdc9db095f6799251c747b"
+      "volume_mm3": 26572.11,
+      "triangles": 13570,
+      "closed_positive_solids": 1,
+      "sha256": "d10f8bc26e07b05c671e54bcfd3b4089aa95639870ee855a591ed97640fe796a"
     },
     "lid.stl": {
       "size_mm": [
         66.0,
         64.0,
-        8.5
+        17.3
       ],
-      "volume_mm3": 8498.23,
-      "triangles": 3900,
-      "single_closed_positive_solid": true,
-      "sha256": "9b91cbd5409145d9fc162b3242036e6f802222e8e73527bb6977a20cd6e5adbf"
+      "volume_mm3": 9101.67,
+      "triangles": 5508,
+      "closed_positive_solids": 1,
+      "sha256": "9e18183ac8fea246f65a5ba9342983da290178568093c609da0ad61709cb6443"
     },
     "ir_slide.stl": {
       "size_mm": [
@@ -119,10 +107,10 @@
         23.7,
         9.0
       ],
-      "volume_mm3": 1474.07,
-      "triangles": 944,
-      "single_closed_positive_solid": true,
-      "sha256": "00e64c37e92ca6f1678187f7ba39b22caca7964b680a45e24ad6f1d4ca223554"
+      "volume_mm3": 1459.7,
+      "triangles": 2010,
+      "closed_positive_solids": 1,
+      "sha256": "5fb11c1d4e16c0a1988f7aa6283f57f9beafa171f0f12f65154c55bc941445ec"
     },
     "fit_gauge.stl": {
       "size_mm": [
@@ -130,10 +118,21 @@
         34.3,
         7.0
       ],
-      "volume_mm3": 1973.49,
-      "triangles": 924,
-      "single_closed_positive_solid": true,
-      "sha256": "bce8b57faad36ea759190378a75677e35cb44278bb067bda4708b59b1695e8c3"
+      "volume_mm3": 1656.69,
+      "triangles": 804,
+      "closed_positive_solids": 1,
+      "sha256": "b8734ee6ecd2c38970fa2f4231e635aae3e6b0324d5e79112542d86035db08c1"
+    },
+    "snap_sample.stl": {
+      "size_mm": [
+        35.0,
+        9.0,
+        18.0
+      ],
+      "volume_mm3": 1216.16,
+      "triangles": 470,
+      "closed_positive_solids": 2,
+      "sha256": "96815f2a96f6f12844a6c38835cf251adfdd84b161273c4ee0b6c24b99a29e1f"
     }
   },
   "shelf-case.3mf": {
@@ -143,7 +142,7 @@
       31.8
     ],
     "objects": 3,
-    "sha256": "68e9a27b4b9c25f1cc92e4feff1b65d51a04637ca7e9f00b308efe88cc0bb69e"
+    "sha256": "313204d0caafde23d8faf9f1739e359e7da884919472e4db4e32aceb55f676d6"
   },
   "geometry_checks": {
     "collision_free_pairs": [
@@ -315,8 +314,14 @@
     "volume_tolerance_mm3": 0.0005,
     "esp_plug_and_bend_test_mm": 20.0,
     "slide_travel_sample_mm": 1,
-    "supported_boss_rings": 6,
+    "supported_boss_rings": 2,
     "esp_corner_pairs": 4,
+    "snap_fit": {
+      "engaged_tabs": 4,
+      "free_inward_travel_mm": 0.6,
+      "sample_engages": true,
+      "limits": "Geometry only. Verify flexibility and holding force in PETG."
+    },
     "clear_conical_probes": [
       "side LED",
       "side receiver",
@@ -324,9 +329,9 @@
     ],
     "flat_base_contact_mm": [
       57.6,
-      31.8
+      30.5
     ],
-    "flat_base_area_mm2": 1831.68
+    "flat_base_area_mm2": 1756.8
   },
   "test_slice": {
     "engine": "CuraEngine",
@@ -336,9 +341,10 @@
     "supports": false,
     "nonempty_layers": {
       "base": 159,
-      "lid": 42,
+      "lid": 86,
       "ir_slide": 45,
-      "fit_gauge": 35
+      "fit_gauge": 35,
+      "snap_sample": 90
     }
   },
   "comparison": {

@@ -288,9 +288,6 @@ harness()
 esp32()
 group = "lid"
 printed("lid", lid)
-for x, y in m["bolts"]:
-    disc((x, y, D - .33), 5.95, .3, graphite, radius=.12)
-    disc((x, y, D - .04), 2.31, .03, black, sides=6)
 
 light("Key", (-135, 205, 184), 4.9, 165, (1, .95, .87))
 light("Side", (187, 111, 63), 2.1, 145, (.84, .93, 1))
@@ -305,4 +302,4 @@ center = (W / 2, H / 2, D / 2)
 render(out, "shelf", center, (201, 80, 175), 110, (1320, 1140), {"case", "lid", "boards", "ir", "cord"})
 render(out, "open", center, (-68, 51, 260), 91, (950, 880), {"case", "ir", "boards"})
 render(out, "slide", (W - 11.6, m["ir_center_y"], D / 2), (-148, 105, 188), 50, (700, 595), {"ir"})
-render(out, "window", (W - 4.8, m["ir_center_y"], D / 2), (185, 13, 28), 36, (630, 545), {"ir"})
+render(out, "clips", (W / 2, H / 2, D - 7), (-146, 98, -186), 108, (800, 700), {"lid"})

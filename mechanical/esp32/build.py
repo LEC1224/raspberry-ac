@@ -16,8 +16,8 @@ from manifold3d import Mesh, Manifold, Error
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "shelf.scad"
 PARTS = ("base", "lid", "ir_slide")
-PRINTS = (*PARTS, "fit_gauge")
-TESTS = ("esp", "ir", "dht", "wire", "usb", "heads", "rays", "ir_bearings", "cover_bearings")
+PRINTS = (*PARTS, "fit_gauge", "snap_sample")
+TESTS = ("esp", "ir", "dht", "wire", "usb", "heads", "rays", "ir_bearings")
 PLATE = "shelf-case.3mf"
 
 
@@ -69,6 +69,36 @@ def negligible(s, message):
     require(abs(s.volume()) < .0005, f"{message} {s.volume():.5g} mm³ at {s.bounding_box()}")
 
 
+def check_latches(v, s, sample):
+    # A seated cover has no overlap. Pulling it 1.5 mm without bending
+    # should encounter four solid shoulders exactly at the tab locations.
+    h, b = v["size"][1], v["base_depth"]
+    engaged = (s["lid"].translate((0, 0, 1.5)) ^ s["base"]).decompose()
+    require(len(engaged) == 4, "Expected four catch shoulders")
+    travel = v["clip_engagement"] + .10
+    width = v["clip_width"]
+    for x, top in itertools.product(v["clip_centers"], (False, True)):
+        matches = [p for p in engaged if np.isclose(p.bounding_box()[0], x - width / 2)
+                   and (p.bounding_box()[1] > h / 2) == top]
+        require(len(matches) == 1 and matches[0].volume() > .35, "Missing snap engagement")
+        # A conservative clear strip along the full arm and insertion path.
+        # The tapered root stays at the lid, outside this moving section.
+        depth = 3.9 + travel
+        clearance = Manifold.cube((width, depth - v["wall"] - .02, 15.2))
+        clearance = clearance.translate((x - width / 2, h - depth if top else v["wall"] + .02, b - 15.2))
+        for fixed in ("base", "ir_slide", "ir", "esp", "wire", "dht", "usb"):
+            negligible(clearance ^ s[fixed], f"Blocked clip path at {x}, {top}: {fixed}")
+
+    wall, spring = sorted(sample.split(), key=lambda p: p.bounds[0, 0])
+    spring.apply_transform([[-1, 0, 0, 35], [0, 1, 0, 0],
+                            [0, 0, -1, 18 + v["size"][2] - b], [0, 0, 0, 1]])
+    negligible(solid(wall) ^ solid(spring), "Snap sample cannot seat")
+    require((solid(wall) ^ solid(spring).translate((0, 0, 1.5))).volume() > .35,
+            "Test snap does not engage")
+    return {"engaged_tabs": len(engaged), "free_inward_travel_mm": round(travel, 2),
+            "sample_engages": True, "limits": "Geometry only. Verify flexibility and holding force in PETG."}
+
+
 def check(v, parts):
     assemble(v, parts)
     w, h, d = v["size"]
@@ -82,7 +112,7 @@ def check(v, parts):
     require(footprint > .8 * w * v["base_depth"] and
             abs(np.prod(span) - footprint) < .01, "Shelf bottom is not flat and continuous")
 
-    s = {k: solid(t) for k, t in parts.items() if k != "fit_gauge"}
+    s = {k: solid(t) for k, t in parts.items() if k in PARTS + TESTS}
     # Extended cases have more space behind the ESP, not behind the IR header.
     # Extend only the two full pin-row envelopes toward the rear wall.
     wire_depth = v["under_board"] - 1.1
@@ -99,15 +129,14 @@ def check(v, parts):
         if frozenset((a, b)) not in contacts:
             negligible(s[a] ^ s[b], f"Collision {a} / {b}")
             pairs.append([a, b])
-    for rings, mount in (("ir_bearings", "ir_slide"), ("cover_bearings", "base")):
-        negligible(s[rings] - s[mount], f"Unsupported {rings}")
+    negligible(s["ir_bearings"] - s["ir_slide"], "Unsupported IR bearing")
 
     # Check all four pairs of opposed corner pads, inside their edges.
     x, y, z = v["esp_min"]
     px, py = v["esp_pads"]
     for dx, dy in itertools.product((0, v["pcb"][0] - px), (0, v["pcb"][1] - py)):
         for name, level in (("base", z - .12), ("lid", v["esp_top"] + v["cap_clearance"] + .02)):
-            pad = Manifold.cube((px - .1, py - .1, .10)).translate((x + dx + .05, y + dy + .05, level))
+            pad = Manifold.cube((px - .82, py - .82, .10)).translate((x + dx + .41, y + dy + .41, level))
             negligible(pad - s[name], f"Corner pad missing on {name}")
 
     # Slide the populated carrier in along the tracks before installing the ESP.
@@ -118,7 +147,8 @@ def check(v, parts):
     return {
         "collision_free_pairs": pairs, "volume_tolerance_mm3": .0005,
         "esp_plug_and_bend_test_mm": round(wire_depth, 2),
-        "slide_travel_sample_mm": 1, "supported_boss_rings": 6, "esp_corner_pairs": 4,
+        "slide_travel_sample_mm": 1, "supported_boss_rings": 2, "esp_corner_pairs": 4,
+        "snap_fit": check_latches(v, s, parts["snap_sample"]),
         "clear_conical_probes": ["side LED", "side receiver", "front LED"],
         "flat_base_contact_mm": span.round(3).tolist(),
         "flat_base_area_mm2": round(float(footprint), 2),
@@ -187,13 +217,14 @@ def test_slice(output, cura):
 
 def export(temp, output, cura=None):
     v = dict(json.loads((temp / "metadata.echo").read_text().split(" = ")[1]))
-    report = {"model": "ESP32 AC shelf case v1", "source_sha256": sha(SOURCE),
+    report = {"model": "ESP32 AC snap-fit shelf case v2", "source_sha256": sha(SOURCE),
               "dimensions": v, "print_files": {}}
     parts = {}
-    counts = {"cover_bearings": 4, "ir_bearings": 2, "rays": 3, "heads": 2}
+    counts = {"snap_sample": 2, "ir_bearings": 2, "rays": 3, "heads": 2}
     for name in (*PRINTS, *TESTS):
         mesh = tr.load_mesh(temp / (name + ".stl"))
-        qualify(mesh, name, 1 if name in PRINTS else counts.get(name))
+        count = counts.get(name, 1 if name in PRINTS else None)
+        qualify(mesh, name, count)
         if name in PRINTS:
             require(abs(mesh.bounds[0, 2]) < 1e-5, name + " is off the bed")
             if name == "fit_gauge":
@@ -201,10 +232,10 @@ def export(temp, output, cura=None):
             file = output / (name + ".stl")
             mesh.export(file)
             mesh = tr.load_mesh(file)
-            qualify(mesh, name, 1)
+            qualify(mesh, name, count)
             report["print_files"][file.name] = {
                 "size_mm": mesh.extents.round(3).tolist(), "volume_mm3": round(float(mesh.volume), 2),
-                "triangles": len(mesh.faces), "single_closed_positive_solid": True, "sha256": sha(file)}
+                "triangles": len(mesh.faces), "closed_positive_solids": count, "sha256": sha(file)}
         parts[name] = mesh
     report[PLATE] = make_plate(output, parts)
     report["geometry_checks"] = check(v, parts)

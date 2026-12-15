@@ -1,8 +1,8 @@
 // ESP32 AC / shelf enclosure, mm. X right, Y up, Z forward.
 // The main optical axis is +X. The auxiliary emitter faces +Z.
-// 'base', 'lid', 'ir_slide' and 'fit_gauge' are in their print orientations.
+// The three case parts and both test prints are in their bed orientations.
 /* [Output] */
-part = "assembly"; // [assembly,exploded,base,lid,ir_slide,fit_gauge]
+part = "assembly"; // [assembly,exploded,base,lid,ir_slide,fit_gauge,snap_sample]
 electronics = true;
 /* [Measured PCB and fit] */
 pcb_l = 51;
@@ -14,7 +14,7 @@ slide_gap = .35;
 extra_depth = 0; // [0:0.5:6]
 /* [Fasteners] */
 m2_pilot = 1.70;
-m3_pilot = 2.60;
+bite = .50; // [0.35:0.05:0.6]
 /* [Hidden] */
 $fn=40;
 eps=.02;
@@ -28,7 +28,7 @@ y0=pcy-pcb_w/2; y1=pcy+pcb_w/2;
 seat=B-8.3;
 pt=seat+pcb_t;
 pad_l=4.3; pad_w=3.8;
-bolts=[[16,4.15],[W-16,4.15],[4.8,59.45],[W-4.8,59.45]];
+clip_x=[13.25,W-13.25]; clip_w=6.5;
 heads=[for(x=[W/2-23.5,W/2+23.5]) [x,43]];
 // Transceiver local X runs along global Z, local Y points downwards.
 iry=15.8; irz=B-27.5;
@@ -46,7 +46,7 @@ assert(extra_depth>=0 && extra_depth<=6 && slide_gap>=.2 && slide_gap<=.48);
 assert(irtop+5.6<=W-panel_t-.8+eps && irz+26.33<B-.6);
 assert(seat-back>=21 && pt+5<=B-1.4);
 assert(y0>26.9 && x0-edge_gap-1.6>wall);
-assert(m2_pilot>=1.5 && m2_pilot<=2 && m3_pilot>=2.35 && m3_pilot<=2.9);
+assert(m2_pilot>=1.5 && m2_pilot<=2 && bite>=.35 && bite<=.60);
 
 module block(x,y,z,l,w,h) { translate([x,y,z]) cube([l,w,h]); }
 module post(x,y,z,d,h) { translate([x,y,z]) cylinder(d=d,h=h); }
@@ -67,35 +67,66 @@ module along_x(x,y,z,d,len) {
 module ir_axes() {
     multmatrix([[0,0,1,0],[0,-1,0,iry+8.89],[1,0,0,irz],[0,0,0,1]]) children();
 }
+// Aligned sections form true 45-degree edge breaks, including on the bed face.
+// Each section gives [height, outward offset]. Keep the corner vertices distinct.
+function section(l,w,r,z,k,n) = [
+    for (q=[0:3], i=[0:n])
+        let(a=90*q+i*90/n)
+        [(q==0||q==3?l-r:r)+(r+k)*cos(a),
+         (q<2?w-r:r)+(r+k)*sin(a),z]
+];
+module loft(l,w,rad,levels,n=7) {
+    r0=min(rad,min(l,w)/2-.01);
+    p=4*(n+1); last=len(levels)-1;
+    polyhedron(
+        points=[for(v=levels) each section(l,w,r0,v[0],v[1],n)],
+        faces=concat([[for(i=[0:p-1]) i]],
+            [for(j=[0:last-1],i=[0:p-1])
+                let(a=j*p+i,b=j*p+(i+1)%p) each [[a,a+p,b+p],[a,b+p,b]]],
+            [[for(i=[p-1:-1:0]) last*p+i]]),convexity=6);
+}
+module opening(x,y,l,w,rad,h,c=.32) {
+    translate([x,y,0]) loft(l,w,rad,
+        [[-eps,c+eps],[c,0],[h-c,0],[h+eps,c+eps]]);
+}
+// Chamfer the free end and corners of standing ribs without weakening the foot.
+module rib(x,y,z,l,w,h,top=true,c=.30) {
+    translate([x,y,z]) loft(l,w,c+.04,top?
+        [[0,0],[h-c,0],[h,-c]]:[[0,-c],[c,0],[h,0]],1);
+}
+module prism_x(x,len) {
+    multmatrix([[0,0,1,x],[1,0,0,0],[0,1,0,0],[0,0,0,1]])
+        linear_extrude(len) children();
+}
 module four_corners() {
     for(a=[0,1], b=[0,1])
         translate([a?x1:x0,b?y1:y0,0]) scale([a?-1:1,b?-1:1,1]) children();
 }
-module corner_pads(z,h) { four_corners() block(0,0,z,pad_l,pad_w,h); }
+module corner_pads(z,h,top=true) { four_corners() rib(0,0,z,pad_l,pad_w,h,top); }
 module fences(z,h) {
     four_corners() {
-        block(-edge_gap-1.55,-edge_gap-1.55,z,1.55,pad_w+edge_gap+1.55,h);
-        block(-edge_gap-.05,-edge_gap-1.55,z,pad_l+edge_gap+.05,1.55,h);
+        rib(-edge_gap-1.55,-edge_gap-1.55,z,1.55,pad_w+edge_gap+1.55,h);
+        rib(-edge_gap-.05,-edge_gap-1.55,z,pad_l+edge_gap+.05,1.55,h);
     }
 }
 module wall_mounts() {
     for(p=heads) {
-        post(p[0],p[1]-6,-eps,9.2,back+2*eps);
-        vslot(p[0],p[1]-3,-eps,10.6,4.6,back+2*eps);
+        opening(p[0]-4.6,p[1]-10.6,9.2,9.2,4.6,back);
+        opening(p[0]-2.3,p[1]-8.3,4.6,10.6,2.3,back);
     }
 }
 // Recessed tie track keeps the back flat. The narrow roof bridges 3.6 mm.
 module tie_cut() {
-    for(y=[6.65,23.85]) block(30.8,y-1.1,-eps,3.6,2.2,back+2*eps);
-    block(30.8,5.55,-eps,3.6,19.4,1.2+eps);
+    for(y=[6.65,23.85]) opening(30.8,y-1.1,3.6,2.2,.25,back,.22);
+    translate([30.8,5.55,0]) loft(3.6,19.4,.28,[[-eps,.32],[.3,0],[1.2,0]]);
 }
 module sensor_seat() {
-    block(29.5,dhy-5.0,back-eps,6.6,10,dhz-back+eps);
+    rib(29.5,dhy-5.0,back-eps,6.6,10,dhz-back+eps);
     for(y=[dhy-8.1-1.35,dhy+8.1])
-        block(5.3,y,back-eps,23,1.35,9.4-back+eps);
-    for(y=[dhy-4.9,dhy+3.1]) block(9.2,y,back-eps,15.2,1.8,dhz-back-.6+eps);
+        rib(5.3,y,back-eps,23,1.35,9.4-back+eps);
+    for(y=[dhy-4.9,dhy+3.1]) rib(9.2,y,back-eps,15.2,1.8,dhz-back-.6+eps);
     // Warm air escapes upwards from the ESP bay. Leave a wiring throat at the right.
-    block(wall-eps,25.15,back-eps,34.8,1.35,B-back-2.8);
+    rib(wall-eps,25.15,back-eps,34.8,1.35,B-back-2.8);
 }
 // Profile in (depth from right face, height). An outward chamfer and two
 // inner ledges capture the flanges. The slide enters from the open front.
@@ -105,8 +136,8 @@ module track_shape(clearance=false) {
     t=clearance?-.1:0;
     d=clearance?panel_t+g:panel_t;
     offset=clearance?.12:0;
-    polygon([[t,a],[1-offset,a],[2.5-offset,a-1.5],[d,a-1.5],
-             [d,b+1.5],[2.5-offset,b+1.5],[1-offset,b],[t,b]]);
+    polygon([[t,a+(clearance?-.4:.35)],[.35,a],[1-offset,a],[2.5-offset,a-1.5],[d,a-1.5],
+             [d,b+1.5],[2.5-offset,b+1.5],[1-offset,b],[.35,b],[t,b+(clearance?.4:-.35)]]);
 }
 module track_cut() {
     translate([W,0,back]) mirror([1,0,0]) linear_extrude(B-back+eps) track_shape(true);
@@ -117,68 +148,100 @@ module shell() {
         rounded_shell();
         track_cut();
         // U aperture is open in the print direction. The lid closes its top.
-        block(-eps,pcy-8.8,port_lo,wall+2*eps,17.6,B-port_lo+eps);
-        for(i=[0:7]) {
-            x=19+4*i;
-            block(x-1.12,H-wall-eps,7.5,2.24,wall+2*eps,B-12.5);
-        }
-        // Low side intake. No holes in the shelf contact surface.
-        for(y=[9.4,13.3,17.2,21.1])
-            block(-eps,y-1,10.2,wall+2*eps,2,B-15);
-        for(x=[7:3.6:25.1]) vslot(x,dhy,-eps,11,2.1,back+2*eps);
-        for(x=[19:4:47]) vslot(x,43,-eps,15.4,2,back+2*eps);
+        rotate([0,90,0]) opening(-B-2,pcy-8.8,B+2-port_lo,17.6,1.15,wall,.48);
+        translate([0,H,0]) rotate([90,0,0]) for(i=[0:7])
+            opening(19+4*i-1.12,7.5,2.24,B-12.5,1.12,wall);
+        rotate([0,90,0]) for(y=[9.4,13.3,17.2,21.1])
+            opening(4.8-B,y-1,B-15,2,1,wall);
+        for(x=[7:3.6:25.1]) opening(x-1.05,dhy-5.5,2.1,11,1.05,back);
+        for(x=[19:4:47]) opening(x-1,43-7.7,2,15.4,1,back);
         wall_mounts();
         tie_cut();
-        for(p=bolts) post(p[0],p[1],B-9,m3_pilot,9+eps);
+        catches(true);
+        release_cut(10);
+        translate([W,0,0]) mirror([1,0,0]) release_cut(36.5);
     }
 }
 module rounded_shell() {
     union() {
         difference() {
-            linear_extrude(B) outline();
-            translate([0,0,back]) linear_extrude(B) outline(wall);
+            loft(W,H,r,[[0,-.95],[.95,0],[B-.35,0],[B,-.35]],10);
+            translate([wall,wall,back]) loft(W-2*wall,H-2*wall,r-wall,
+                [[0,0],[B-back-.45,0],[B-back+eps,.45+eps]],10);
         }
         // Local thickening for both side tracks.
         block(W-4.7,2,back-eps,3.2,4.05,B-back+eps);
         block(W-4.7,25.65,back-eps,3.2,3.8,B-back+eps);
-        for(p=bolts) post(p[0],p[1],back-eps,6.2,B-back+eps);
         corner_pads(back-eps,seat-back+eps);
         fences(back-eps,pt-back+.3+eps);
         sensor_seat();
     }
 }
-module boss_reliefs() {
-    for(p=bolts) post(p[0],p[1],B-4,7.1,5);
+// Local profile axes are distance from the outer wall and depth behind the seam.
+// Sloping faces on BOTH sides let a pick release the catches without access holes.
+// Inset the end profiles for 0.18 mm side bevels. Keep the root fused to the lid.
+function arm(c) = [[2.50+c,-eps],[2.50+c,11.56+.4*c],[wall-bite+c,12.4+.4*c],
+                   [wall-bite+c,12.9-.2*c],[2.67+.65*c,15.1-c],[3.54-.4*c,15.1-c],
+                   [3.9-c,14.74-.4*c],[3.9-c,.85-.4*c],[4.75-1.4*c,-eps]];
+module latch(x) {
+    h=clip_w/2;
+    polyhedron(
+        points=[for(end=[[-h,.18],[.18-h,0],[h-.18,0],[h,.18]])
+                    for(p=arm(end[1])) [x+end[0],p[0],p[1]]],
+        faces=concat([[for(i=[8:-1:0]) i]],
+            [for(j=[0:2],i=[0:8]) let(a=9*j+i,b=9*j+(i+1)%9)
+                each [[a,b,b+9],[a,b+9,a+9]]],
+            [[for(i=[27:35]) i]]),convexity=6);
+}
+module socket(x) {
+    prism_x(x-clip_w/2-.4,clip_w+.8)
+        polygon([[wall+.2,11.39],[1.25,12.54],[1.25,13.83],[wall+.2,14.98]]);
+}
+module catches(cut=false) {
+    for(x=clip_x, up=[0,1])
+        translate([0,up?H:0,B]) scale([1,up?-1:1,-1])
+            if(cut) socket(x); else latch(x);
+}
+// Two small radiused recesses let a fingernail or plastic pick lift the seam.
+module release_cut(y){
+    translate([0,y,B]) rotate([0,90,0])
+        loft(1.45,11,.62,[[-eps,.32],[.32,0],[1.24,0],[1.6,-.36]]);
 }
 module locate_lid() {
-    difference() {
-        union(){
-            for(x=[wall+.35,W-wall-.35-lip]) {
-                block(x,30,B-2.8,lip,4,2.8+eps);
-                block(x,51.8,B-2.8,lip,5,2.8+eps);
-            }
-            for(y=[wall+.35,H-wall-.35-lip]) block(22,y,B-2.8,22,lip,2.8+eps);
-        }
-        boss_reliefs();
+    for(x=[wall+.35,W-wall-.35-lip]) {
+        rib(x,30,B-2.8,lip,4,2.8+eps,false);
+        rib(x,51.8,B-2.8,lip,5,2.8+eps,false);
     }
+    for(y=[wall+.35,H-wall-.35-lip]) rib(22,y,B-2.8,22,lip,2.8+eps,false);
 }
 module lid() {
     difference() {
         union() {
-            // Narrow step at the seam, printed face down.
-            translate([0,0,B]) linear_extrude(face) outline(.42);
-            translate([0,0,B+.45]) linear_extrude(face-.45) outline();
+            translate([0,0,B]) loft(W,H,r,[[0,-.35],[.35,0],[face-.95,0],[face,-.95]],10);
             locate_lid();
-            corner_pads(pt+cap_gap,B-pt-cap_gap+eps);
+            catches();
+            corner_pads(pt+cap_gap,B-pt-cap_gap+eps,false);
         }
-        for(p=bolts) {
-            post(p[0],p[1],B-eps,3.5,face+2*eps);
-            translate([p[0],p[1],D-1.65]) cylinder(d1=3.5,d2=6.8+eps*2,h=1.65+eps);
+        translate([0,0,B]) {
+            for(i=[0:7]) opening(6.6+i*3.65-1.075,dhy-7.2,2.15,14.4,1.075,face);
+            for(y=[43.3,47.5,51.7]) opening(W/2-16,y-1.125,32,2.25,1.125,face);
+            opening(irtop-2.25,iry-6.1,7.45,12.2,3.15,face,.45);
         }
-        // Front louvers face the sensor. Secondary IR LED looks through a separate port.
-        for(i=[0:7]) vslot(6.6+i*3.65,dhy,B-eps,14.4,2.15,face+2*eps);
-        for(y=[43.3,47.5,51.7]) hslot(W/2,y,B-eps,32,2.25,face+2*eps);
-        slab(irtop-2.25,iry-6.1,B-eps,7.45,12.2,face+2*eps,3.15);
+    }
+}
+// Test these two small pieces with the same print orientations as the case.
+// Press with their outside edges flush and separate by rocking the two flanges.
+module snap_sample(){
+    difference(){
+        union() {
+            rib(0,0,0,15,9,2.2);
+            translate([0,0,2]) loft(15,wall,.38,[[0,0],[15.65,0],[16,-.35]],2);
+        }
+        translate([0,0,18]) mirror([0,0,1]) socket(7.5);
+    }
+    translate([20,0,0]) {
+        loft(15,9,1,[[0,-.95],[.95,0],[face-.35,0],[face,-.35]]);
+        translate([0,0,face]) latch(7.5);
     }
 }
 module slide() {
@@ -186,13 +249,26 @@ module slide() {
         union() {
             translate([W,0,back+.3]) mirror([1,0,0])
                 linear_extrude(B-back-.6) track_shape();
-            ir_axes() for(p=ir_holes) post(p[0],p[1],irtop,5,ir_gap+eps);
+            ir_axes() for(p=ir_holes) translate([p[0],p[1],irtop]) {
+                cylinder(d1=4.6,d2=5,h=.20);
+                translate([0,0,.19]) cylinder(d=5,h=ir_gap-.19+eps);
+            }
         }
+        // Break the two short ends without changing the bearing ledges.
+        for(front=[0,1]) translate([W,0,front?B-.3:back+.3])
+            scale([1,1,front?-1:1]) rotate([-90,0,0]) linear_extrude(H)
+                polygon([[-.45,.05],[.05,.05],[.05,-.45]]);
         ir_axes() {
-            for(p=ir_holes) post(p[0],p[1],irtop-eps,m2_pilot,ir_gap+.32);
+            for(p=ir_holes) {
+                post(p[0],p[1],irtop-eps,m2_pilot,ir_gap+.32);
+                translate([p[0],p[1],irtop-eps])
+                    cylinder(d1=m2_pilot+.44,d2=m2_pilot,h=.22);
+            }
             // Join the narrow emitter throat to a wider receiver window.
-            slab(17.65,8.89-3.25,W-panel_t-eps,8.4,6.5,panel_t+2*eps,1.8);
-            slab(10.3,8.89-6.0,W-panel_t-eps,8.9,12,panel_t+2*eps,3);
+            translate([0,0,W-panel_t]) {
+                opening(17.65,8.89-3.25,8.4,6.5,1.8,panel_t,.38);
+                opening(10.3,8.89-6.0,8.9,12,3,panel_t,.38);
+            }
         }
     }
 }
@@ -212,10 +288,10 @@ module gauge() {
             }
             corner_pads(0,1.35);
             four_corners() block(-edge_gap-.15,0,0,edge_gap+.3,pad_w,1.35);
-            for(y=[pcy-6,pcy+6]) post(x1+5,y,0,7.5,7);
-            block(x1+1.5,pcy-7,0,4.2,14,4);
+            post(x1+5,pcy,0,7.5,7);
+            block(x1+1.5,pcy-2,0,4.2,4,4);
         }
-        for(i=[0,1]) post(x1+5,pcy-6+12*i,1,[m2_pilot,m3_pilot][i],6+eps);
+        post(x1+5,pcy,1,m2_pilot,6+eps);
     }
 }
 
@@ -291,10 +367,7 @@ module ring(x,y,z,d,hole,h=.14){
     difference(){ post(x,y,z,d,h); post(x,y,z-eps,hole,h+2*eps); }
 }
 module ir_bearings(){
-    ir_axes() for(p=ir_holes) ring(p[0],p[1],irtop+.04,4.94,m2_pilot+.06);
-}
-module cover_bearings(){
-    for(p=bolts) ring(p[0],p[1],B-.2,6.1,m3_pilot+.06);
+    ir_axes() for(p=ir_holes) ring(p[0],p[1],irtop+.04,4.56,m2_pilot+.46);
 }
 module meta(){
     echo(SHELF_AC=[
@@ -306,8 +379,9 @@ module meta(){
         ["ir_screw_xy",ir_holes],["ir_panel_thickness",panel_t],
         ["probe_half_angle_degrees",view_angle],
         ["slide_y",panel_min-1.5],["slide_z",back+.3],["slide_clearance",slide_gap],
-        ["dht_origin",[dhx,dhy,dhz]],["bolts",bolts],["wall_heads",heads],
-        ["m2_pilot",m2_pilot],["m3_pilot",m3_pilot]
+        ["dht_origin",[dhx,dhy,dhz]],["clip_centers",clip_x],["clip_width",clip_w],
+        ["clip_engagement",bite],["wall",wall],["wall_heads",heads],
+        ["m2_pilot",m2_pilot]
     ]);
 }
 module preview(open=0) {
@@ -335,7 +409,7 @@ else if(part=="usb") usb_plug();
 else if(part=="heads") heads_ref();
 else if(part=="rays") rays();
 else if(part=="ir_bearings") ir_bearings();
-else if(part=="cover_bearings") cover_bearings();
+else if(part=="snap_sample") snap_sample();
 else if(part=="assembly") preview();
 else if(part=="exploded") preview(45);
 else assert(false,"Unknown part");

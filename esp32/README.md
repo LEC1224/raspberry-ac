@@ -217,6 +217,10 @@ for roughly 18 seconds. Check the phone route and freshness before acting.
 The relay is also required for off-site Hemma actions. An unavailable relay
 can cause an arrival action to be missed.
 
+For a paired phone without access to the relay credentials, an optional
+[private Tailscale listener](relay/TAILNET.md) can provide an alternate
+remote address. It uses the same outbound connection from the board.
+
 ## Operation and maintenance
 
 - The board uses Stockholm local days with 92, 96 or 100 native quarters.

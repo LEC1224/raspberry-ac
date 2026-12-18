@@ -6,3 +6,5 @@ dist/
 *.local
 .wrangler/
 .vite/
+private.json
+gateway.json

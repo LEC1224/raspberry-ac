@@ -1,16 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { expandPlans } from "./plan.mjs";
-
-function error(status, message) {
-  return Response.json({ error: message }, { status, headers: { "cache-control": "no-store" } });
-}
-
-function matches(value, expected) {
-  if (!expected || !value || value.length !== expected.length) return false;
-  const encoder = new TextEncoder();
-  const a = encoder.encode(value), b = encoder.encode(expected);
-  return a.length === b.length && crypto.subtle.timingSafeEqual(a, b);
-}
+import phone, { error, matches } from "./phone.mjs";
 
 // Only the provisioned board may become the upstream. The app supplies two
 // independent relay credentials and still has to authenticate to the ESP32.
@@ -25,21 +15,7 @@ export default {
         return error(403, "Denied");
       return env.LIVE.getByName("controller").fetch(request);
     }
-    if (!matches(h.get("CF-Access-Client-Id"), env.CLIENT) ||
-        !matches(h.get("CF-Access-Client-Secret"), env.SECRET)) return error(403, "Denied");
-
-    const post = request.method === "POST";
-    const route = pathname + search;
-    if (!(post ? /^\/v1\/(commands|energy\/(config|pause)|stats\/config)$/.test(route) :
-        request.method === "GET" && /^\/v1\/(info|state|energy|stats|stats\/export\?after_id=\d{1,10}&limit=50)$/.test(route)))
-      return error(404, "Unsupported path");
-    const auth = h.get("Authorization") || "";
-    if (route !== "/v1/info" && !/^Bearer [0-9a-f]{64}$/.test(auth)) return error(401, "Pair on Wi-Fi");
-    if (post && (!/^\d+$/.test(h.get("Content-Length") || "") || Number(h.get("Content-Length"))>2048 ||
-                 !h.get("Content-Type")?.startsWith("application/json"))) return error(413, "Invalid body");
-    const body = post ? await request.text() : "";
-    if (body.length > 2048) return error(413, "Invalid body");
-    return env.LIVE.getByName("controller").forward(route, auth, body, post);
+    return phone.fetch(request, env);
   },
 };
 
